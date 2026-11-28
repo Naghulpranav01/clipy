@@ -1,0 +1,23 @@
+name: Documentation issue
+description: Something in the READMEs, CONTRIBUTING, or guides is unclear, outdated, or missing.
+labels: ["documentation"]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: File or page
+      placeholder: README.md, CONTRIBUTING.md, desktop/README.md, docs/architecture.md
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What is unclear or wrong?
+      description: Describe what you tried to follow and where it fell short.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested improvement
+      description: Optional wording or section outline.

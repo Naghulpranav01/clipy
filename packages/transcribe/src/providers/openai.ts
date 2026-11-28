@@ -34,12 +34,13 @@ export async function transcribeOpenAICompatible(
   const provider = "openai-compatible";
   const maxSec = maxSecForBytes(limits.maxUploadBytes ?? OPENAI_MAX_UPLOAD_BYTES);
   const url = joinUrl(config.baseUrl, "audio/transcriptions");
+  const jsonOnly = /^gpt-4o.*transcribe/i.test(config.model);
   const { segments, language, gaps } = await runInPieces(input, { maxSec, targetSec: Math.min(600, Math.floor(maxSec * 0.8)) }, async (wav, durSec) => {
     const form = new FormData();
     form.append("file", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "audio.wav");
     form.append("model", config.model);
-    form.append("response_format", "verbose_json");
-    form.append("timestamp_granularities[]", "segment");
+    form.append("response_format", jsonOnly ? "json" : "verbose_json");
+    if (!jsonOnly) form.append("timestamp_granularities[]", "segment");
     const headers: Record<string, string> = {};
     if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
     const raw = await requestJson(provider, url, { method: "POST", headers, body: form }, input.signal);

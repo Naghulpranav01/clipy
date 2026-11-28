@@ -513,3 +513,34 @@ describe("GeminiTranscript time parsing", () => {
     expect(GeminiTranscript.safeParse({ segments: [{ start: "01:05.5", end: "01:10", text: "hi" }] }).success).toBe(true);
   });
 });
+
+describe("openai-compatible gpt-4o transcribe & multi-piece language", () => {
+  it("uses response_format=json for gpt-4o-transcribe models", async () => {
+    server = await fakeServer((_req, res) => json(res, { text: "Hello from gpt-4o." }));
+    const r = await transcribeOpenAICompatible(await audioInput(2), {
+      baseUrl: `${server.url}/v1`,
+      apiKey: KEY,
+      model: "gpt-4o-transcribe",
+    });
+    expect(r.segments).toEqual([{ startMs: 0, endMs: 2000, text: "Hello from gpt-4o." }]);
+    const form = await formData(server.requests[0]);
+    expect(form.get("response_format")).toBe("json");
+    expect(form.get("timestamp_granularities[]")).toBeNull();
+  });
+
+  it("reports the most common language across pieces", async () => {
+    let call = 0;
+    const langs = ["fr", "en", "en"];
+    server = await fakeServer((_req, res) => {
+      const lang = langs[call++] ?? "en";
+      json(res, { text: "word", language: lang, segments: [{ id: 0, start: 0, end: 0.5, text: "word" }] });
+    });
+    // Use chunked input: 10s audio with maxUploadBytes forcing 3 pieces.
+    const r = await transcribeOpenAICompatible(
+      await audioInput(10),
+      { baseUrl: `${server.url}/v1`, apiKey: KEY, model: "whisper-1" },
+      { maxUploadBytes: 44 + 3 * 32000 },
+    );
+    expect(r.language).toBe("en");
+  });
+});

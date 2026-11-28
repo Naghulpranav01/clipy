@@ -139,7 +139,7 @@ export async function startVirtualDisplay(opts: { width?: number; height?: numbe
       cancelExitCleanup();
       removeAuthNow();
     };
-    const args = [display, "-screen", "0", `${size.width}x${size.height}x24`, "-nolisten", "tcp", ...(auth ? ["-auth", auth.file] : [])];
+    const args = [display, "-screen", "0", `${size.width}x${size.height}x24`, "-nolisten", "tcp", "-noreset", ...(auth ? ["-auth", auth.file] : [])];
     const xvfb = trackChild(spawn(xvfbPath, args, { stdio: "ignore" }));
     let spawnError: Error | null = null;
     xvfb.on("error", (err) => {

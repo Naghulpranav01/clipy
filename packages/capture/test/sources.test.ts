@@ -115,6 +115,11 @@ describe("Windows parsers", () => {
     expect(parseDshowAudioDevices(combo)).toEqual(["USB Camera", "Desk Mic"]);
   });
 
+  it("falls back to WM_NAME when _NET_WM_NAME is empty", () => {
+    const props = '_NET_WM_NAME(UTF8_STRING) = ""\nWM_NAME(STRING) = "Fallback Title"\nWM_CLASS(STRING) = "app", "App"';
+    expect(parseWindowProps(props)).toEqual({ title: "Fallback Title", app: "App" });
+  });
+
   it("reads the screens line, as an array or a single object", () => {
     const two = parseScreensLine(
       'noise\r\nS [{"name":"\\\\\\\\.\\\\DISPLAY2","x":-1920,"y":0,"width":1920,"height":1080,"primary":false},{"name":"\\\\\\\\.\\\\DISPLAY1","x":0,"y":0,"width":2560,"height":1440,"primary":true}]\r\n',

@@ -19,6 +19,8 @@ body:
         - packages/capture
         - packages/transcribe
         - clipy CLI with --local
+        - Claude Code plugins (plugins/)
+        - CI and workflows
         - Docs
     validations:
       required: true

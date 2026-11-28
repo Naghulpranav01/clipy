@@ -122,4 +122,25 @@ describe("transcribe with transcription off", () => {
     writeFileSync(wavPath, floatWav);
     await expect(readWavInfo(wavPath)).rejects.toThrow(/unsupported WAV encoding format 3/);
   });
+
+  it("validates WAV headers in readWavInfo (valid PCM, non-RIFF, missing data)", async () => {
+    const pcmWav = wavFromPcm(Buffer.alloc(3200), 16_000);
+    const validPath = join(tempDir(), "valid.wav");
+    writeFileSync(validPath, pcmWav);
+    expect(await readWavInfo(validPath)).toMatchObject({
+      sampleRate: 16_000,
+      channels: 1,
+      bitsPerSample: 16,
+      dataBytes: 3200,
+      durationSec: 0.1,
+    });
+
+    const badPath = join(tempDir(), "not-wav.bin");
+    writeFileSync(badPath, Buffer.from("NOT_A_WAV_FILE_123456"));
+    await expect(readWavInfo(badPath)).rejects.toThrow(/not a WAV file/);
+
+    const noDataPath = join(tempDir(), "no-data.wav");
+    writeFileSync(noDataPath, pcmWav.subarray(0, 36));
+    await expect(readWavInfo(noDataPath)).rejects.toThrow(/no PCM data chunk/);
+  });
 });

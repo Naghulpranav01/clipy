@@ -92,6 +92,12 @@ the Command Line Tools. On Windows, Visual Studio Build Tools with the C++
 workload and a shared FFmpeg 7 build with `FFMPEG_DIR` pointing at it. Full
 build notes are in [desktop/README.md](desktop/README.md).
 
+| Test step | macOS | Windows | Linux |
+|---|---|---|---|
+| `pnpm exec tsc --noEmit` & `pnpm run build` | Yes | Yes | Yes |
+| `node --test scripts/desktop-packaging.test.mjs scripts/speech-permissions.test.mjs` | Yes (all) | Yes (2 macOS speech tests skipped) | Yes (macOS/Windows packaging skipped) |
+| `bash scripts/test-rust.sh --locked --lib` | Yes | Requires `FFMPEG_DIR` + MSVC | Partial (no macOS/Windows capture) |
+
 ```bash
 cd desktop
 pnpm install --frozen-lockfile
@@ -104,6 +110,20 @@ pnpm tauri:dev                    # run the desktop app
 ```
 
 The crates in `desktop/src-tauri/crates/` have their own `cargo test`.
+
+## Plugins
+
+The `plugins/` folder holds Claude Code plugins (`watch`, `record`, and `clipy-record`) listed in `.claude-plugin/marketplace.json`.
+
+- Run `pnpm test:plugins` (or `node scripts/plugin-pins.test.mjs`) after editing any file in `plugins/` or `.claude-plugin/marketplace.json`. Every `npx` call must pin an exact `@clipy/cli@X.Y.Z` version, and every plugin folder must match its entry in `marketplace.json`.
+- Run `node scripts/action-pins.test.mjs` and `node scripts/check-links.mjs` after editing `.github/workflows/` or Markdown docs.
+
+## Troubleshooting
+
+- **`pnpm: command not found`:** Run `corepack enable` (Node 20.19+) or `npm i -g pnpm@10.18.0`.
+- **`ffmpeg was not found` in `@clipy/transcribe`:** Install `ffmpeg` and ensure it is on `PATH`, or set `CLIPY_FFMPEG=/full/path/to/ffmpeg`.
+- **`generated.test.ts` fails on Windows:** Make sure you are on `main` with CRLF-safe line splitting, or check `git config core.autocrlf`.
+- **`FFMPEG_DIR` errors building `desktop/` on Windows:** Point `FFMPEG_DIR` at a shared FFmpeg 7 build (containing `include/` and `lib/`).
 
 ## Pull requests
 

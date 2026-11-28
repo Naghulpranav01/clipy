@@ -47,6 +47,7 @@ export default function Viewer() {
   const [matchCursor, setMatchCursor] = useState(0);
   const [autoOpen, setAutoOpen] = useState<"on" | "turningOff" | "off" | "dismissed">("on");
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const lineRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const lastActiveLineRef = useRef(-1);
   // Apple's on-device recognizer hands back one segment per word, so the raw
@@ -110,6 +111,31 @@ export default function Viewer() {
   useEffect(() => {
     setMatchCursor(0);
   }, [searchQuery]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const video = videoRef.current;
+      if (!video) return;
+      if (e.key === " " || e.key === "k") {
+        e.preventDefault();
+        if (video.paused) void video.play().catch(() => {});
+        else video.pause();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        video.currentTime = Math.max(0, video.currentTime - 5);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 5);
+      } else if (e.key === "/" && searchInputRef.current) {
+        e.preventDefault();
+        searchInputRef.current.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const stopOpening = async () => {
     setAutoOpen("turningOff");
@@ -251,6 +277,7 @@ export default function Viewer() {
             {lines.length > 0 && (
               <div className="mb-3 flex items-center gap-2">
                 <input
+                  ref={searchInputRef}
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -291,7 +318,7 @@ export default function Viewer() {
                     onClick={() => seek(line.startMs)}
                     className={`flex w-full gap-3 rounded-lg px-2 py-1.5 text-left transition-colors ${
                       index === activeLine
-                        ? "bg-[#e9effc]"
+                        ? "bg-flash-500/15"
                         : index === activeMatchLine
                           ? "bg-note"
                           : matchSet.has(index)
