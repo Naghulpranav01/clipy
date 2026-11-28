@@ -5,7 +5,13 @@ import { hideNotesWindow } from "../lib/bridge";
 
 const settingsStore = new LazyStore("settings.json");
 const RECORDING_NOTES_KEY = "recording_notes";
+const RECORDING_NOTES_FONT_KEY = "recording_notes_font_index";
 const FONT_SIZES = [14, 17, 21, 26] as const;
+
+function clampFontIndex(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 1;
+  return Math.max(0, Math.min(FONT_SIZES.length - 1, Math.round(value)));
+}
 
 /**
  * The sticky note. Its own always-on-top window, excluded from every
@@ -31,15 +37,39 @@ export default function Notes() {
       .finally(() => {
         loadedRef.current = true;
       });
+    settingsStore
+      .get<number>(RECORDING_NOTES_FONT_KEY)
+      .then((value) => {
+        if (!disposed && typeof value === "number") setFontIndex(clampFontIndex(value));
+      })
+      .catch(() => {});
     const off = settingsStore.onKeyChange<string>(RECORDING_NOTES_KEY, (value) => {
       if (disposed || localEditRef.current) return;
       setText(typeof value === "string" ? value : "");
     });
+    const offFont = settingsStore.onKeyChange<number>(RECORDING_NOTES_FONT_KEY, (value) => {
+      if (disposed) return;
+      setFontIndex(clampFontIndex(value));
+    });
     return () => {
       disposed = true;
       void off.then((fn) => fn());
+      void offFont.then((fn) => fn());
     };
   }, []);
+
+  const updateFontIndex = (delta: number) => {
+    setFontIndex((prev) => {
+      const next = clampFontIndex(prev + delta);
+      if (next !== prev) {
+        void settingsStore
+          .set(RECORDING_NOTES_FONT_KEY, next)
+          .then(() => settingsStore.save())
+          .catch(() => {});
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!loadedRef.current || !localEditRef.current) return;
@@ -66,7 +96,7 @@ export default function Notes() {
         </span>
         <button
           type="button"
-          onClick={() => setFontIndex((i) => Math.max(0, i - 1))}
+          onClick={() => updateFontIndex(-1)}
           disabled={fontIndex === 0}
           aria-label={t("smaller")}
           className="h-6 w-6 rounded-md text-[13px] font-semibold text-[#8a6d00] hover:bg-[#f0e18a] disabled:opacity-40"
@@ -75,7 +105,7 @@ export default function Notes() {
         </button>
         <button
           type="button"
-          onClick={() => setFontIndex((i) => Math.min(FONT_SIZES.length - 1, i + 1))}
+          onClick={() => updateFontIndex(1)}
           disabled={fontIndex === FONT_SIZES.length - 1}
           aria-label={t("larger")}
           className="h-6 w-6 rounded-md text-[13px] font-semibold text-[#8a6d00] hover:bg-[#f0e18a] disabled:opacity-40"

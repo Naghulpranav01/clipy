@@ -78,17 +78,21 @@ describe("detectSilences", () => {
 
 describe("transcribe with transcription off", () => {
   it("returns no segments and one gap over the file, and cleans up its temp folder", async () => {
-    const prevTmp = process.env.TMPDIR;
+    const prevTmp = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP };
     const scratch = tempDir();
     process.env.TMPDIR = scratch;
+    process.env.TEMP = scratch;
+    process.env.TMP = scratch;
     const stages: string[] = [];
     let r;
     try {
       expect(tmpdir()).toBe(scratch);
       r = await transcribe(video, { kind: "none" }, { onProgress: (p) => stages.push(p.stage) });
     } finally {
-      if (prevTmp === undefined) delete process.env.TMPDIR;
-      else process.env.TMPDIR = prevTmp;
+      for (const [k, v] of Object.entries(prevTmp)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
     }
     expect(r.segments).toEqual([]);
     expect(r.engine).toBe("none");
@@ -97,5 +101,17 @@ describe("transcribe with transcription off", () => {
     expect(r.gaps[0].endMs).toBeGreaterThan(2900);
     expect(stages).toContain("extract");
     expect(readdirSync(scratch)).toEqual([]);
+  });
+
+  it("ignores Duration text inside media title metadata", async () => {
+    const tagged = join(tempDir(), "tagged.mp4");
+    execFileSync(
+      "ffmpeg",
+      ["-y", "-i", video, "-c", "copy", "-metadata", "title=Demo Duration: 00:05:00", tagged],
+      { stdio: "ignore" },
+    );
+    const r = await transcribe(tagged, { kind: "none" });
+    expect(r.gaps).toHaveLength(1);
+    expect(r.gaps[0].endMs).toBeLessThan(5000);
   });
 });

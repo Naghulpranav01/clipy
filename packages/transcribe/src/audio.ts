@@ -82,7 +82,7 @@ export class NoAudioTrackError extends Error {
   }
 }
 
-const DURATION_RE = /Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/;
+const DURATION_RE = /^\s*Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?),/m;
 
 /**
  * How long a media file is and whether it has audio, from ffmpeg's header

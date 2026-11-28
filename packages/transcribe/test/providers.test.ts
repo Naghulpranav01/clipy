@@ -8,7 +8,7 @@ import { transcribeAssemblyAI } from "../src/providers/assemblyai.js";
 import { transcribeDeepgram } from "../src/providers/deepgram.js";
 import { transcribeElevenLabs } from "../src/providers/elevenlabs.js";
 import { transcribeGemini } from "../src/providers/gemini.js";
-import { ProviderError, requestJson } from "../src/providers/http.js";
+import { joinUrl, ProviderError, requestJson } from "../src/providers/http.js";
 import { transcribeOpenAICompatible } from "../src/providers/openai.js";
 import { audioInput, fakeServer, formData, json, tempDir, wavSeconds, type FakeServer } from "./helpers.js";
 
@@ -485,5 +485,22 @@ describe("response safety", () => {
     await expect(requestJson("deepgram", `${server.url}/streamed`, {}, undefined, 1024 * 1024)).resolves.toMatchObject({
       text: expect.any(String),
     });
+  });
+});
+
+describe("joinUrl", () => {
+  it("joins base and path with a single slash regardless of trailing or leading slashes", () => {
+    expect(joinUrl("https://api.example.com", "v1/listen")).toBe("https://api.example.com/v1/listen");
+    expect(joinUrl("https://api.example.com/", "v1/listen")).toBe("https://api.example.com/v1/listen");
+    expect(joinUrl("https://api.example.com", "/v1/listen")).toBe("https://api.example.com/v1/listen");
+    expect(joinUrl("https://api.example.com/", "/v1/listen")).toBe("https://api.example.com/v1/listen");
+  });
+
+  it("drops repeated slashes at the join while preserving internal slashes", () => {
+    expect(joinUrl("https://api.example.com///", "///v1/audio/transcriptions")).toBe("https://api.example.com/v1/audio/transcriptions");
+  });
+
+  it("keeps a path inside the base URL such as a proxy prefix", () => {
+    expect(joinUrl("http://localhost:8000/proxy/v1/", "/audio/transcriptions")).toBe("http://localhost:8000/proxy/v1/audio/transcriptions");
   });
 });

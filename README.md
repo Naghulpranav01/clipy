@@ -362,6 +362,21 @@ Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 <a href="https://github.com/clipy-recorder/clipy/graphs/contributors"><img src="https://contrib.rocks/image?repo=clipy-recorder/clipy" alt="Contributors to clipy-recorder/clipy"></a>
 
+## Recent fixes and improvements
+
+The following open issues and cross-platform bugs were reproduced, fixed, and verified with automated tests:
+
+| Issue / Area | What was wrong | Fix |
+|---|---|---|
+| `#283` (`packages/moments`) | `boundInteractions()` / `thinEdges()` kept chord `key_down` events during a Control hold without tracking them for their matching `key_up`, allowing the release event to be dropped when thinning. | Track open chord key presses in `keptChords` so matching `key_up` events are kept alongside their `key_down`, with a regression test in `packages/moments/test/planMoments.test.ts`. |
+| `#279` (`packages/transcribe`) | `DURATION_RE` in `probeMedia()` matched `Duration:` inside media title metadata before ffmpeg's stream duration line, producing wrong gap lengths. | Anchored `DURATION_RE` to the indented ffmpeg `Duration: ...,` header line (`packages/transcribe/src/audio.ts`) and added a metadata-title test in `packages/transcribe/test/audio.test.ts`. |
+| `#298` (`packages/transcribe`) | `joinUrl()` in `packages/transcribe/src/providers/http.ts` had no unit tests covering slash normalization or proxy base paths. | Added unit tests for `joinUrl` in `packages/transcribe/test/providers.test.ts`. |
+| `#293` (`packages/moments`) | `packages/moments/test/generated.test.ts` split files on `\n`, failing on Windows checkouts with CRLF (`\r\n`) line endings. | Split on `/\r?\n/` so license header checks pass on both LF and CRLF checkouts. |
+| Windows test portability (`packages/capture`, `packages/transcribe`) | `findExecutable()` only checked `\` when `platform === "win32"`, breaking cross-platform tests on Windows; `audio.test.ts` only set `TMPDIR`, which `os.tmpdir()` ignores on Windows. | Updated `findExecutable()` (`packages/capture/src/proc.ts`) to recognize `\` in paths on any target platform, and saved/restored `TEMP`/`TMP`/`TMPDIR` in `packages/transcribe/test/audio.test.ts`. |
+| `#244` (`desktop`) | `LocalModePanel` never cleared `error` after a subsequent `list_local_recordings` poll succeeded, leaving stale `"Read failed"` banners visible. | Clear `error` (`setError(null)`) when `list_local_recordings` resolves in `desktop/src/components/LocalModePanel.tsx`. |
+| `#207` (`desktop`) | The Notes window (`desktop/src/routes/Notes.tsx`) reset its font size to the default whenever reopened. | Persisted the selected font size index in `LazyStore("settings.json")` under `recording_notes_font_index`. |
+| `#224` & `#225` (`plugins`, `scripts`) | `scripts/plugin-pins.test.mjs` did not validate `.claude-plugin/marketplace.json` against `plugins/` or verify minimum CLI version consistency and fallback notes. | Extended `scripts/plugin-pins.test.mjs` to check marketplace entries, `README.md`/icon/name consistency, and `MIN_VERSION` sync, and clarified the `0.21.0` `npx` fallback note in `plugins/watch/skills/watch/SKILL.md`. |
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

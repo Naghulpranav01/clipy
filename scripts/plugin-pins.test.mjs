@@ -48,4 +48,61 @@ const cli = [...(versions.get("@clipy/cli") ?? [])];
 const distinct = new Set(cli.map((v) => v.split(" ")[0]));
 assert.ok(cli.length > 0, "expected the plugins to run @clipy/cli through npx");
 assert.equal(distinct.size, 1, `plugins pin different @clipy/cli versions:\n${cli.join("\n")}`);
-console.log(`plugin pins: ok (@clipy/cli@${[...distinct][0]} in ${cli.length} places)`);
+const pinnedCli = [...distinct][0];
+
+function semverCmp(a, b) {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+  }
+  return 0;
+}
+
+// #225: Verify .claude-plugin/marketplace.json matches plugins/ folders.
+const marketplacePath = join(root, ".claude-plugin", "marketplace.json");
+const marketplace = JSON.parse(readFileSync(marketplacePath, "utf8"));
+const listedSources = new Set();
+for (const entry of marketplace.plugins ?? []) {
+  const sourceDir = join(root, entry.source);
+  assert.ok(statSync(sourceDir).isDirectory(), `marketplace source missing: ${entry.source}`);
+  listedSources.add(relative(pluginsDir, sourceDir));
+  const pluginJsonPath = join(sourceDir, ".claude-plugin", "plugin.json");
+  const pluginJson = JSON.parse(readFileSync(pluginJsonPath, "utf8"));
+  assert.equal(pluginJson.name, entry.name, `${entry.source}: plugin.json name (${pluginJson.name}) != marketplace name (${entry.name})`);
+  assert.ok(statSync(join(sourceDir, "README.md")).isFile(), `${entry.source}: missing README.md`);
+  if (pluginJson.icon) {
+    assert.ok(statSync(join(sourceDir, pluginJson.icon)).isFile(), `${entry.source}: missing icon ${pluginJson.icon}`);
+  }
+}
+for (const folder of readdirSync(pluginsDir)) {
+  if (statSync(join(pluginsDir, folder)).isDirectory()) {
+    assert.ok(listedSources.has(folder), `plugins/${folder} is not listed in .claude-plugin/marketplace.json`);
+  }
+}
+
+// #224: Keep minimum CLI version in sync across plugins and flag unnoted newer CLI mentions.
+const registerSrc = readFileSync(join(pluginsDir, "clipy-record", "hooks", "register.tsx"), "utf8");
+const minMatch = /const MIN_VERSION = '(\d+\.\d+\.\d+)'/.exec(registerSrc);
+assert.ok(minMatch, "MIN_VERSION not found in plugins/clipy-record/hooks/register.tsx");
+const minVersion = minMatch[1];
+
+const recordSkill = readFileSync(join(pluginsDir, "record", "skills", "record", "SKILL.md"), "utf8");
+assert.ok(recordSkill.includes(`${minVersion} or later`), `plugins/record/skills/record/SKILL.md must mention "${minVersion} or later"`);
+
+const clipyRecordReadme = readFileSync(join(pluginsDir, "clipy-record", "README.md"), "utf8");
+assert.ok(clipyRecordReadme.includes(`${minVersion} or later`), `plugins/clipy-record/README.md must mention "${minVersion} or later"`);
+
+for (const file of files.filter((f) => f.endsWith(".md"))) {
+  const text = readFileSync(file, "utf8");
+  const rel = relative(root, file);
+  for (const m of text.matchAll(/CLI (\d+\.\d+\.\d+) or later([^\n]*)/g)) {
+    const mentioned = m[1];
+    const restOfLine = m[2] ?? "";
+    if (semverCmp(mentioned, pinnedCli) > 0 && !restOfLine.includes(pinnedCli)) {
+      assert.fail(`${rel}: mentions "CLI ${mentioned} or later" newer than pinned @clipy/cli@${pinnedCli} without noting the fallback lacks it`);
+    }
+  }
+}
+
+console.log(`plugin pins & marketplace: ok (@clipy/cli@${pinnedCli} in ${cli.length} places, min ${minVersion})`);

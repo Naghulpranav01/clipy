@@ -97,6 +97,7 @@ function thinEdges<T>(events: readonly T[], edges: number[], budget: number): nu
   const units: number[][] = [];
   const openKeys = new Map<unknown, number[]>();
   const openButtons = new Map<unknown, number[]>();
+  const keptChords = new Map<number, number>();
   let held = 0;
   for (const i of ordered) {
     const e = at(i);
@@ -108,6 +109,10 @@ function thinEdges<T>(events: readonly T[], edges: number[], budget: number): nu
       held = e.kind === "key_down" ? held + 1 : 0;
     } else if (e.kind === "key_down" && held > 0 && typeof code === "number" && !isModifierKeycode(code)) {
       kept.push(i);
+      keptChords.set(code, (keptChords.get(code) ?? 0) + 1);
+    } else if (e.kind === "key_up" && typeof code === "number" && (keptChords.get(code) ?? 0) > 0) {
+      kept.push(i);
+      keptChords.set(code, keptChords.get(code)! - 1);
     } else if (e.kind === "key_down" || e.kind === "down") {
       const open = e.kind === "key_down" ? openKeys : openButtons;
       const id = e.kind === "key_down" ? code : e.button;
