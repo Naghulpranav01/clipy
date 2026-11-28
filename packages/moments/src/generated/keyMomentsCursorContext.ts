@@ -690,7 +690,8 @@ function parseClickElements(value: unknown): ClickElementEntry[] {
         const timeMs = readNumber(entry, 'time_ms');
         if (timeMs === null)
             return [];
-        const label = readString(entry, 'label')?.replace(/\s+/g, ' ').trim().slice(0, 80) ?? null;
+        const rawLabel = readString(entry, 'label')?.replace(/\s+/g, ' ').trim();
+        const label = rawLabel ? [...rawLabel].slice(0, 80).join('') : null;
         return [{
                 time_ms: timeMs,
                 label: label && label.length > 0 ? label : null,

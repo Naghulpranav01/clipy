@@ -91,3 +91,26 @@ export function groupTranscriptLines(
   if (line) lines.push(line);
   return lines;
 }
+
+function normalizeForSearch(text: string): string {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+/**
+ * Case- and accent-insensitive substring search across grouped transcript lines.
+ * Returns the indices of lines that contain `query`.
+ */
+export function findTranscriptMatches(
+  lines: readonly TranscriptLineSegment[],
+  query: string,
+): number[] {
+  const needle = normalizeForSearch(query.trim());
+  if (!needle) return [];
+  const matches: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (normalizeForSearch(lines[i].text).includes(needle)) {
+      matches.push(i);
+    }
+  }
+  return matches;
+}

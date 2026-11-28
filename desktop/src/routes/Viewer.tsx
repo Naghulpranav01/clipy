@@ -3,7 +3,8 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { ClipyWordmark } from "../components/ClipyWordmark";
-import { groupTranscriptLines } from "../lib/transcriptLines";
+import { deviceName, isWindows } from "../lib/platform";
+import { findTranscriptMatches, groupTranscriptLines } from "../lib/transcriptLines";
 import {
   readLocalRecording,
   revealLocalRecordingFile,
@@ -41,12 +42,20 @@ export default function Viewer() {
   const [error, setError] = useState<string | null>(null);
   const [position, setPosition] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [copiedTranscript, setCopiedTranscript] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [matchCursor, setMatchCursor] = useState(0);
   const [autoOpen, setAutoOpen] = useState<"on" | "turningOff" | "off" | "dismissed">("on");
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const lineRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const lastActiveLineRef = useRef(-1);
   // Apple's on-device recognizer hands back one segment per word, so the raw
   // list reads as a column of single words. Fold them into lines for display;
   // the AREC on disk keeps every word.
   const lines = useMemo(() => groupTranscriptLines(recording?.segments ?? []), [recording?.segments]);
+  const matches = useMemo(() => findTranscriptMatches(lines, searchQuery), [lines, searchQuery]);
+  const matchSet = useMemo(() => new Set(matches), [matches]);
+  const activeMatchLine = matches.length > 0 ? matches[matchCursor % matches.length] : -1;
 
   useEffect(() => {
     let disposed = false;
@@ -82,6 +91,26 @@ export default function Viewer() {
     window.setTimeout(() => setCopied(false), 1500);
   };
 
+  const copyTranscript = async () => {
+    if (lines.length === 0) return;
+    const text = lines.map((line) => `[${clock(line.startMs)}] ${line.text}`).join("\n");
+    await writeText(text);
+    setCopiedTranscript(true);
+    window.setTimeout(() => setCopiedTranscript(false), 1500);
+  };
+
+  const activeLine = lines.findIndex((line) => position >= line.startMs && position < line.endMs);
+
+  useEffect(() => {
+    if (activeLine < 0 || activeLine === lastActiveLineRef.current) return;
+    lastActiveLineRef.current = activeLine;
+    lineRefs.current[activeLine]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [activeLine]);
+
+  useEffect(() => {
+    setMatchCursor(0);
+  }, [searchQuery]);
+
   const stopOpening = async () => {
     setAutoOpen("turningOff");
     try {
@@ -97,17 +126,22 @@ export default function Viewer() {
     return (
       <main className="flex h-screen items-center justify-center bg-surface px-8 text-center text-ink-text">
         <div>
-          <p className="text-[18px] font-semibold">{t("notOnMac")}</p>
+          <p className="text-[18px] font-semibold">{t("notOnDevice", { device: deviceName })}</p>
           <p className="mt-2 text-[14px] text-ink-secondary">{error}</p>
         </div>
       </main>
     );
   }
   if (!recording) {
-    return <main className="h-screen bg-surface" />;
+    return (
+      <main className="flex h-screen items-center justify-center bg-surface text-ink-secondary">
+        <div className="flex items-center gap-3 text-[14px]">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-subtle border-t-ink-text" aria-hidden="true" />
+          <span>{t("loading")}</span>
+        </div>
+      </main>
+    );
   }
-
-  const activeLine = lines.findIndex((line) => position >= line.startMs && position < line.endMs);
 
   return (
     <main className="flex h-screen flex-col overflow-hidden bg-surface text-ink-text">
@@ -118,7 +152,7 @@ export default function Viewer() {
           <p className="text-[12px] text-ink-secondary">
             {clock(recording.durationMs)}
             {recording.clickCount > 0 ? ` · ${t("clicks", { count: recording.clickCount })}` : ""}
-            {` · ${t("onThisMac")}`}
+            {` · ${t("onThisDevice", { device: deviceName })}`}
           </p>
         </div>
         {recording.stage !== "ready" && (
@@ -134,7 +168,7 @@ export default function Viewer() {
           onClick={() => void revealLocalRecordingFile(recording.arecPath).catch(() => {})}
           className="rounded-full bg-row px-4 py-2 text-[13px] font-semibold hover:bg-row-hover"
         >
-          {t("showInFinder")}
+          {isWindows ? t("showInExplorer") : t("showInFinder")}
         </button>
       </header>
 
@@ -202,7 +236,47 @@ export default function Viewer() {
           )}
 
           <div className="px-5 py-4">
-            <h2 className="pb-3 text-[13px] font-bold uppercase tracking-wide text-ink-secondary">{t("transcript")}</h2>
+            <div className="flex items-center justify-between gap-2 pb-3">
+              <h2 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">{t("transcript")}</h2>
+              {lines.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void copyTranscript()}
+                  className="rounded-full bg-row px-3 py-1 text-[12px] font-semibold hover:bg-row-hover"
+                >
+                  {copiedTranscript ? t("copied") : t("copyTranscript")}
+                </button>
+              )}
+            </div>
+            {lines.length > 0 && (
+              <div className="mb-3 flex items-center gap-2">
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" || matches.length === 0) return;
+                    e.preventDefault();
+                    const delta = e.shiftKey ? -1 : 1;
+                    const next = (matchCursor + delta + matches.length) % matches.length;
+                    setMatchCursor(next);
+                    const targetLine = matches[next];
+                    seek(lines[targetLine].startMs);
+                    lineRefs.current[targetLine]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                  }}
+                  placeholder={t("searchTranscript")}
+                  aria-label={t("searchTranscript")}
+                  className="min-w-0 flex-1 rounded-lg border border-subtle bg-row px-2.5 py-1.5 text-[12px] text-ink-text placeholder:text-ink-secondary focus:outline-none"
+                />
+                {searchQuery.trim() && (
+                  <span className="shrink-0 text-[11px] tabular-nums text-ink-secondary">
+                    {matches.length > 0
+                      ? t("searchCount", { current: (matchCursor % matches.length) + 1, total: matches.length })
+                      : t("searchNoMatches")}
+                  </span>
+                )}
+              </div>
+            )}
             {lines.length === 0 ? (
               <p className="text-[13px] text-ink-secondary">{recording.stage === "ready" ? t("noSpeech") : t("transcribing")}</p>
             ) : (
@@ -210,10 +284,19 @@ export default function Viewer() {
                 {lines.map((line, index) => (
                   <button
                     key={`${line.startMs}-${index}`}
+                    ref={(el) => {
+                      lineRefs.current[index] = el;
+                    }}
                     type="button"
                     onClick={() => seek(line.startMs)}
                     className={`flex w-full gap-3 rounded-lg px-2 py-1.5 text-left transition-colors ${
-                      index === activeLine ? "bg-[#e9effc]" : "hover:bg-row"
+                      index === activeLine
+                        ? "bg-[#e9effc]"
+                        : index === activeMatchLine
+                          ? "bg-note"
+                          : matchSet.has(index)
+                            ? "bg-row"
+                            : "hover:bg-row"
                     }`}
                   >
                     <span className="w-11 shrink-0 pt-px text-[12px] font-semibold tabular-nums text-[#2f5fd0]">{clock(line.startMs)}</span>

@@ -134,7 +134,13 @@ export async function extractAudio(inputPath: string, outWavPath: string, signal
   );
   if (code !== 0) {
     if (/does not contain any stream|Output file #0 does not contain|matches no streams/i.test(stderr)) throw new NoAudioTrackError(inputPath);
-    throw new Error(`ffmpeg could not read the audio in ${inputPath} (exit ${code})`);
+    const detail = stderr
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .at(-1)
+      ?.slice(0, 200);
+    throw new Error(`ffmpeg could not read the audio in ${inputPath} (exit ${code})${detail ? `: ${detail}` : ""}`);
   }
 }
 

@@ -105,6 +105,13 @@ export function samplesToEvents(samples: readonly PointerSample[], startedAt: nu
     }
     buttons = s.buttons;
   }
+  if (down.size > 0 && last) {
+    const endTime = endedAt !== undefined ? Math.max(0, Math.round(endedAt - startedAt)) : (events.at(-1)?.time_ms ?? 0);
+    for (const button of down) {
+      events.push({ kind: "up", time_ms: endTime, x: last.x, y: last.y, button });
+    }
+    down.clear();
+  }
   return events;
 }
 

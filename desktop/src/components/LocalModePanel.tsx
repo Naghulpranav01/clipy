@@ -50,6 +50,8 @@ export default function LocalModePanel({ signedIn, listAll = false }: { signedIn
   const [loaded, setLoaded] = useState(false);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"all" | "kept" | "attention">("all");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "largest">("newest");
   const refresh = useCallback(
     () =>
       invoke<LocalRecording[]>("list_local_recordings")
@@ -98,6 +100,18 @@ export default function LocalModePanel({ signedIn, listAll = false }: { signedIn
     catch (err) { setError(String(err)); }
   };
   const total = recordings.reduce((sum, row) => sum + row.bytes, 0);
+  const visibleRecordings = recordings
+    .filter((row) => {
+      if (filter === "kept") return row.kept;
+      if (filter === "attention") return row.stage === "failed";
+      return true;
+    })
+    .sort((a, b) => {
+      if (sortBy === "largest") return b.bytes - a.bytes;
+      const ta = a.updated_at_ms ?? 0;
+      const tb = b.updated_at_ms ?? 0;
+      return sortBy === "oldest" ? ta - tb : tb - ta;
+    });
   const recordingCard = (row: LocalRecording) => (
     <div key={row.id} className="border-t border-subtle pt-2 first:border-t-0 first:pt-0">
       <div className="flex items-center justify-between gap-2">
@@ -134,7 +148,48 @@ export default function LocalModePanel({ signedIn, listAll = false }: { signedIn
       {recordings.length > 0 && <p className="text-ink-secondary">{t("totalOnDevice", { size: formatBytes(total), device: deviceName, days: RETENTION_DAYS })}</p>}
       {/* Windows has no on-device speech engine: say where the audio goes. */}
       {!LOCAL_EDITION && isWindows && <p className="text-ink-secondary">{t("windowsAudio")}</p>}
-      {listAll && recordings.map(recordingCard)}
+      {listAll && recordings.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+          <div role="group" aria-label={t("filterLabel")} className="flex items-center gap-1">
+            {(
+              [
+                ["all", t("filterAll")],
+                ["kept", t("filterKept")],
+                ["attention", t("filterAttention")],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={filter === value}
+                onClick={() => setFilter(value)}
+                className={`rounded-sm px-2 py-0.5 text-[11px] font-medium ${
+                  filter === value ? "bg-row-hover font-semibold text-ink-text" : "text-ink-secondary hover:bg-row-hover"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="flex items-center gap-1 text-[11px] text-ink-secondary">
+            <span className="sr-only">{t("sortLabel")}</span>
+            <select
+              aria-label={t("sortLabel")}
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as "newest" | "oldest" | "largest")}
+              className="rounded-sm border border-subtle bg-surface px-1.5 py-0.5 text-[11px] text-ink-text"
+            >
+              <option value="newest">{t("sortNewest")}</option>
+              <option value="oldest">{t("sortOldest")}</option>
+              <option value="largest">{t("sortLargest")}</option>
+            </select>
+          </label>
+        </div>
+      )}
+      {listAll && visibleRecordings.length === 0 && recordings.length > 0 && (
+        <p className="py-4 text-center text-[12px] text-ink-secondary">{t("filterEmpty")}</p>
+      )}
+      {listAll && visibleRecordings.map(recordingCard)}
       {!listAll && recordings[0] && recordingCard(recordings[0])}
       {!listAll && recordings.length > 1 && <button type="button" className="text-flash-600" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? t("hidePrevious") : t("previous", { count: recordings.length - 1 })}</button>}
       {!listAll && showAll && <div className="max-h-40 space-y-2 overflow-y-auto">{recordings.slice(1).map(recordingCard)}</div>}

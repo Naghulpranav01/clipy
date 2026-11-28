@@ -70,6 +70,19 @@ describe("samplesToEvents", () => {
   it("returns nothing without samples", () => {
     expect(samplesToEvents([], T0)).toEqual([]);
   });
+
+  it("closes mouse buttons still held when the recording stops", () => {
+    const events = samplesToEvents(
+      [
+        { t: T0 + 10, x: 10, y: 20, buttons: 0 },
+        { t: T0 + 20, x: 15, y: 25, buttons: 1 },
+        { t: T0 + 50, x: 30, y: 40, buttons: 1 },
+      ],
+      T0,
+      T0 + 80,
+    );
+    expect(events.at(-1)).toEqual({ kind: "up", time_ms: 80, x: 30, y: 40, button: 1 });
+  });
 });
 
 describe("helper scripts", () => {
