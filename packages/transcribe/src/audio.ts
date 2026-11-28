@@ -164,6 +164,13 @@ export async function readWavInfo(path: string): Promise<WavInfo> {
       const len = head.readUInt32LE(pos + 4);
       const body = pos + 8;
       if (id === "fmt ") {
+        if (len < 16 || body + 16 > head.length) {
+          throw new Error(`${path} has a truncated WAV fmt chunk`);
+        }
+        const audioFormat = head.readUInt16LE(body);
+        if (audioFormat !== 1) {
+          throw new Error(`${path} uses unsupported WAV encoding format ${audioFormat} (expected PCM)`);
+        }
         fmt = {
           channels: head.readUInt16LE(body + 2),
           sampleRate: head.readUInt32LE(body + 4),

@@ -36,8 +36,10 @@ const RESPONSE_SCHEMA = {
 /** Seconds as a number, or "SS", "MM:SS", "HH:MM:SS(.ms)" strings the model sometimes writes. */
 const Seconds = z.preprocess((v) => {
   if (typeof v !== "string") return v;
-  const parts = v.trim().replace(/s$/, "").split(":").map(Number);
-  if (parts.length === 0 || parts.length > 3 || parts.some((p) => !Number.isFinite(p))) return v;
+  const rawParts = v.trim().replace(/s$/, "").split(":");
+  if (rawParts.length === 0 || rawParts.length > 3 || rawParts.some((p) => p.trim() === "")) return v;
+  const parts = rawParts.map(Number);
+  if (parts.some((p) => !Number.isFinite(p))) return v;
   return parts.reduce((acc, p) => acc * 60 + p, 0);
 }, z.number().finite().nonnegative());
 

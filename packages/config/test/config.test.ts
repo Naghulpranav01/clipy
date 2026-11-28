@@ -189,6 +189,14 @@ describe("env vars override the file", () => {
     expect(config.modelPreset).toBe("openrouter");
     expect(config.model?.model).toBe("google/gemini-3.1-flash-lite");
   });
+
+  it("rejects CLIPY_TRANSCRIBE_API_KEY when CLIPY_TRANSCRIBE is not set and transcription is local", () => {
+    const error = errorOf(() =>
+      loadConfig({ CLIPY_LOCAL_CONFIG: join(dir, "absent.json"), CLIPY_TRANSCRIBE_API_KEY: "sk-transcribe-secret" }),
+    );
+    expect(error.message).toMatch(/CLIPY_TRANSCRIBE_API_KEY is set.*CLIPY_TRANSCRIBE/);
+    expect(error.message).not.toContain("sk-transcribe-secret");
+  });
 });
 
 describe("transcription presets", () => {
@@ -277,6 +285,14 @@ describe("a malformed file", () => {
     expect(error.message).toMatch(/not valid JSON at line 2, column \d+/);
     expect(error.message).not.toContain("sk-secret-123");
     expect(error.stack ?? "").not.toContain("sk-secret-123");
+  });
+
+  it("names line and column for an unquoted value in config.json", () => {
+    writeConfig('{\n  "model": { "preset": unquoted, "apiKey": "sk-secret-123" }\n}');
+    const error = errorOf(() => loadConfig(env));
+    expect(error.message).toMatch(/not valid JSON at line 2, column 24/);
+    expect(error.message).not.toContain("sk-secret-123");
+    expect(error.message).not.toContain("unquoted");
   });
 
   it("names the bad field", () => {

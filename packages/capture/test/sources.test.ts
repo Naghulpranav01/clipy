@@ -106,6 +106,15 @@ describe("Windows parsers", () => {
     expect(parseDshowAudioDevices(DSHOW_LEGACY)).toEqual(["Microphone (USB Audio)"]);
   });
 
+  it("includes Windows dshow devices tagged with both audio and video", () => {
+    const combo = [
+      '[dshow @ 0x1] "USB Camera" (audio, video)',
+      '[dshow @ 0x1] "Pure Camera" (video)',
+      '[dshow @ 0x1] "Desk Mic" (audio)',
+    ].join("\n");
+    expect(parseDshowAudioDevices(combo)).toEqual(["USB Camera", "Desk Mic"]);
+  });
+
   it("reads the screens line, as an array or a single object", () => {
     const two = parseScreensLine(
       'noise\r\nS [{"name":"\\\\\\\\.\\\\DISPLAY2","x":-1920,"y":0,"width":1920,"height":1080,"primary":false},{"name":"\\\\\\\\.\\\\DISPLAY1","x":0,"y":0,"width":2560,"height":1440,"primary":true}]\r\n',

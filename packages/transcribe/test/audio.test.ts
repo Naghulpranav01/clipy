@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { detectSilences, extractAudio, readWavInfo, readWavSlice } from "../src/audio.js";
+import { detectSilences, extractAudio, readWavInfo, readWavSlice, wavFromPcm } from "../src/audio.js";
 import { transcribe } from "../src/index.js";
 import { tempDir } from "./helpers.js";
 
@@ -113,5 +113,13 @@ describe("transcribe with transcription off", () => {
     const r = await transcribe(tagged, { kind: "none" });
     expect(r.gaps).toHaveLength(1);
     expect(r.gaps[0].endMs).toBeLessThan(5000);
+  });
+
+  it("rejects non-PCM WAV encoding formats in readWavInfo", async () => {
+    const floatWav = wavFromPcm(Buffer.alloc(32));
+    floatWav.writeUInt16LE(3, 20); // IEEE float
+    const wavPath = join(tempDir(), "float.wav");
+    writeFileSync(wavPath, floatWav);
+    await expect(readWavInfo(wavPath)).rejects.toThrow(/unsupported WAV encoding format 3/);
   });
 });

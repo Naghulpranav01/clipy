@@ -178,9 +178,9 @@ export function parseDshowAudioDevices(text: string): string[] {
     if (/DirectShow audio devices/i.test(line)) legacyAudio = true;
     else if (/DirectShow video devices/i.test(line)) legacyAudio = false;
     if (/Alternative name/i.test(line)) continue;
-    const tagged = /\]\s+"(.+)"\s+\((audio|video|none)\)\s*$/.exec(line);
+    const tagged = /\]\s+"(.+)"\s+\(([^)]+)\)\s*$/.exec(line);
     if (tagged) {
-      if (tagged[2] === "audio") out.push(tagged[1]);
+      if (tagged[2].split(",").some((kind) => kind.trim() === "audio")) out.push(tagged[1]);
       continue;
     }
     const legacy = /\]\s+"(.+)"\s*$/.exec(line);

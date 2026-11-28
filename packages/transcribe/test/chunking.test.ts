@@ -47,6 +47,14 @@ describe("parseSilencedetectOutput", () => {
     ]);
     expect(parseSilencedetectOutput(out)).toHaveLength(2);
   });
+
+  it("parses scientific notation timestamps accurately", () => {
+    const out = [
+      "[silencedetect @ 0x1] silence_start: 6.25e-05",
+      "[silencedetect @ 0x1] silence_end: 1.5e+01 | silence_duration: 1.49999375e+01",
+    ].join("\n");
+    expect(parseSilencedetectOutput(out)).toEqual([{ startSec: 6.25e-5, endSec: 15 }]);
+  });
 });
 
 describe("planChunks", () => {

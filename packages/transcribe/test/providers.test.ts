@@ -7,7 +7,7 @@ import { transcribe } from "../src/index.js";
 import { transcribeAssemblyAI } from "../src/providers/assemblyai.js";
 import { transcribeDeepgram } from "../src/providers/deepgram.js";
 import { transcribeElevenLabs } from "../src/providers/elevenlabs.js";
-import { transcribeGemini } from "../src/providers/gemini.js";
+import { GeminiTranscript, transcribeGemini } from "../src/providers/gemini.js";
 import { joinUrl, ProviderError, requestJson } from "../src/providers/http.js";
 import { transcribeOpenAICompatible } from "../src/providers/openai.js";
 import { audioInput, fakeServer, formData, json, tempDir, wavSeconds, type FakeServer } from "./helpers.js";
@@ -502,5 +502,14 @@ describe("joinUrl", () => {
 
   it("keeps a path inside the base URL such as a proxy prefix", () => {
     expect(joinUrl("http://localhost:8000/proxy/v1/", "/audio/transcriptions")).toBe("http://localhost:8000/proxy/v1/audio/transcriptions");
+  });
+});
+
+describe("GeminiTranscript time parsing", () => {
+  it("rejects time strings with empty colon-separated parts", () => {
+    for (const bad of ["", "1:", ":05", "1::05"]) {
+      expect(GeminiTranscript.safeParse({ segments: [{ start: bad, end: 1, text: "hi" }] }).success).toBe(false);
+    }
+    expect(GeminiTranscript.safeParse({ segments: [{ start: "01:05.5", end: "01:10", text: "hi" }] }).success).toBe(true);
   });
 });

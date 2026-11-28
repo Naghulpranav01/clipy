@@ -92,6 +92,104 @@ function lineAndColumn(text: string, offset: number): string {
   return `line ${before.length}, column ${before[before.length - 1].length + 1}`;
 }
 
+/**
+ * Find the character offset of the first JSON syntax error when V8's error
+ * message omits `position N` (for example on unquoted values in Node 20+).
+ */
+function findJsonErrorOffset(text: string): number {
+  let i = 0;
+  const n = text.length;
+  const skipWs = () => {
+    while (i < n && (text[i] === " " || text[i] === "\t" || text[i] === "\n" || text[i] === "\r")) i++;
+  };
+  const parseString = (): boolean => {
+    if (text[i] !== '"') return false;
+    i++;
+    while (i < n) {
+      const ch = text[i];
+      if (ch === '"') {
+        i++;
+        return true;
+      }
+      if (ch === "\\") {
+        i++;
+        if (i >= n) return false;
+        if (text[i] === "u") {
+          for (let k = 0; k < 4; k++) {
+            i++;
+            if (i >= n || !/[0-9a-fA-F]/.test(text[i])) return false;
+          }
+        } else if (!'"\\/bfnrt'.includes(text[i])) {
+          return false;
+        }
+        i++;
+        continue;
+      }
+      if (ch.charCodeAt(0) < 0x20) return false;
+      i++;
+    }
+    return false;
+  };
+  const parseValue = (): boolean => {
+    skipWs();
+    if (i >= n) return false;
+    const ch = text[i];
+    if (ch === '"') return parseString();
+    if (ch === "{") {
+      i++;
+      skipWs();
+      if (text[i] === "}") {
+        i++;
+        return true;
+      }
+      for (;;) {
+        skipWs();
+        if (!parseString()) return false;
+        skipWs();
+        if (text[i] !== ":") return false;
+        i++;
+        if (!parseValue()) return false;
+        skipWs();
+        if (text[i] === "}") {
+          i++;
+          return true;
+        }
+        if (text[i] !== ",") return false;
+        i++;
+      }
+    }
+    if (ch === "[") {
+      i++;
+      skipWs();
+      if (text[i] === "]") {
+        i++;
+        return true;
+      }
+      for (;;) {
+        if (!parseValue()) return false;
+        skipWs();
+        if (text[i] === "]") {
+          i++;
+          return true;
+        }
+        if (text[i] !== ",") return false;
+        i++;
+      }
+    }
+    if (text.startsWith("true", i)) { i += 4; return true; }
+    if (text.startsWith("false", i)) { i += 5; return true; }
+    if (text.startsWith("null", i)) { i += 4; return true; }
+    const num = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text.slice(i));
+    if (num) {
+      i += num[0].length;
+      return true;
+    }
+    return false;
+  };
+  if (parseValue()) skipWs();
+  return Math.min(i, n);
+}
+
 /** The file as saved, validated. A missing file is an empty config. */
 function readStored(path: string): StoredFile {
   let text: string;
@@ -109,8 +207,14 @@ function readStored(path: string): StoredFile {
     raw = JSON.parse(text);
   } catch (error) {
     // V8's message can quote part of the file, which may hold a key. Keep only the position.
-    const position = /position (\d+)/.exec(String((error as Error).message))?.[1];
-    const where = position ? ` at ${lineAndColumn(text, Number(position))}` : "";
+    const msg = String((error as Error).message);
+    const position = /position (\d+)/.exec(msg)?.[1];
+    const lineCol = /\(line (\d+) column (\d+)\)/.exec(msg);
+    const where = position
+      ? ` at ${lineAndColumn(text, Number(position))}`
+      : lineCol
+        ? ` at line ${lineCol[1]}, column ${lineCol[2]}`
+        : ` at ${lineAndColumn(text, findJsonErrorOffset(text))}`;
     throw new ConfigError(`The config file ${path} is not valid JSON${where}.`);
   }
   const parsed = storedConfigSchema.safeParse(raw);
@@ -194,7 +298,14 @@ function resolveTranscription(stored: StoredTranscription | undefined, env: Node
       ? { kind: "openai-compatible", baseUrl: envBase, apiKey: draft.apiKey, model }
       : { kind: "openai-compatible", baseUrl: envBase, model: draft.model };
   }
-  if (envKey) draft.apiKey = envKey;
+  if (envKey) {
+    if (!envKind && (draft.kind === "local" || draft.kind === "none")) {
+      throw new ConfigError(
+        `CLIPY_TRANSCRIBE_API_KEY is set, but transcription is "${draft.kind}". Set CLIPY_TRANSCRIBE (for example openai, groq, deepgram, assemblyai, elevenlabs, or gemini) to use it (config file: ${path}).`,
+      );
+    }
+    draft.apiKey = envKey;
+  }
   if (envModel) draft.model = envModel;
 
   const needKey = (who: string) =>
