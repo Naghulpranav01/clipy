@@ -63,7 +63,7 @@ export class ModelNotInstalledError extends Error {
   }
 }
 
-function recognizerConfig(model: LocalModelId, dir: string, threads: number): unknown {
+function recognizerConfig(model: LocalModelId, dir: string, threads: number, language?: string): unknown {
   const p = modelFilePaths(model, dir);
   const common = { tokens: p["tokens.txt"], numThreads: threads, provider: "cpu", debug: 0 };
   return {
@@ -71,15 +71,17 @@ function recognizerConfig(model: LocalModelId, dir: string, threads: number): un
     modelConfig:
       model === "english-fast"
         ? { ...common, nemoCtc: { model: p["model.int8.onnx"] } }
-        : { ...common, whisper: { encoder: p["encoder.int8.onnx"], decoder: p["decoder.int8.onnx"], language: "", task: "transcribe" } },
+        : { ...common, whisper: { encoder: p["encoder.int8.onnx"], decoder: p["decoder.int8.onnx"], language: language ?? "", task: "transcribe" } },
   };
 }
 
 function workerPath(): { path: string; execArgv: string[] } {
   const js = fileURLToPath(new URL("./localWorker.js", import.meta.url));
   if (existsSync(js)) return { path: js, execArgv: [] };
-  // Running from source (tests): Node 22.18+ strips the type annotations itself.
-  return { path: fileURLToPath(new URL("./localWorker.ts", import.meta.url)), execArgv: ["--no-warnings"] };
+  // Running from source (tests): Node 22.18+ strips type annotations by default; 22.6..22.17 needs the flag.
+  const [maj, min] = process.versions.node.split(".").map(Number);
+  const execArgv = maj === 22 && min < 18 ? ["--experimental-strip-types", "--no-warnings"] : ["--no-warnings"];
+  return { path: fileURLToPath(new URL("./localWorker.ts", import.meta.url)), execArgv };
 }
 
 interface PieceAnswer {
@@ -174,7 +176,11 @@ export async function transcribeLocal(
   model: LocalModelId,
   modelDir?: string,
   speechEngine?: string,
+  requestedLanguage?: string,
 ): Promise<EngineOutput> {
+  if (model === "english-fast" && requestedLanguage && requestedLanguage.toLowerCase() !== "en") {
+    throw new Error(`The "english-fast" local model only supports English ("en"), not "${requestedLanguage}". Use "multilingual" instead.`);
+  }
   const status = modelStatus(model, modelDir);
   if (!status.installed) throw new ModelNotInstalledError(model);
   const engine = resolveEngine(speechEngine);
@@ -199,7 +205,7 @@ export async function transcribeLocal(
 
   const threads = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
   const job: Job = {
-    config: recognizerConfig(model, status.dir, threads),
+    config: recognizerConfig(model, status.dir, threads, requestedLanguage),
     engine,
     wav: { path: input.wavPath, dataOffset: input.info.dataOffset, dataBytes: input.info.dataBytes, sampleRate: input.info.sampleRate },
   };

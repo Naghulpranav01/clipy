@@ -124,9 +124,9 @@ describe("Windows parsers", () => {
     const two = parseScreensLine(
       'noise\r\nS [{"name":"\\\\\\\\.\\\\DISPLAY2","x":-1920,"y":0,"width":1920,"height":1080,"primary":false},{"name":"\\\\\\\\.\\\\DISPLAY1","x":0,"y":0,"width":2560,"height":1440,"primary":true}]\r\n',
     );
-    expect(primaryFirst(two).map((s) => [s.name, s.x])).toEqual([
-      ["\\\\.\\DISPLAY1", 0],
-      ["\\\\.\\DISPLAY2", -1920],
+    expect(primaryFirst(two).map((s) => [s.name, s.x, s.outputIndex])).toEqual([
+      ["\\\\.\\DISPLAY1", 0, 1],
+      ["\\\\.\\DISPLAY2", -1920, 0],
     ]);
     expect(parseScreensLine('S {"name":"","x":0,"y":0,"width":1366,"height":768,"primary":true}')).toEqual([
       { name: "Display 1", primary: true, x: 0, y: 0, width: 1366, height: 768 },
@@ -160,6 +160,34 @@ function fakeRunner(answers: Record<string, Partial<RunResult>>): Runner {
     return { status: 0, stdout: "", stderr: "", ...answers[key] };
   };
 }
+
+describe("Wayland window enumeration (#432)", () => {
+  it("parses swaymsg tree and hyprctl clients JSON", async () => {
+    const { parseSwayTree, parseHyprlandClients } = await import("../src/sources.js");
+    const sway = parseSwayTree(
+      JSON.stringify({
+        type: "root",
+        nodes: [
+          {
+            type: "con",
+            id: 42,
+            pid: 100,
+            visible: true,
+            app_id: "firefox",
+            name: "Docs",
+            rect: { width: 1200, height: 800 },
+          },
+        ],
+      }),
+    );
+    expect(sway).toEqual([{ id: "window:wayland:42", kind: "window", name: "firefox: Docs", width: 1200, height: 800 }]);
+
+    const hypr = parseHyprlandClients(
+      JSON.stringify([{ address: "0xabc", mapped: true, hidden: false, class: "code", title: "clipy", size: [1000, 700] }]),
+    );
+    expect(hypr).toEqual([{ id: "window:wayland:0xabc", kind: "window", name: "code: clipy", width: 1000, height: 700 }]);
+  });
+});
 
 describe("listSources", () => {
   const env = { ...process.env, CLIPY_FFMPEG: FAKE_FFMPEG, PATH: process.env.PATH };

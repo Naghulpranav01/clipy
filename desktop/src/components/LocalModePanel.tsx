@@ -2,24 +2,30 @@ import { useCallback, useEffect, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { invoke } from "@tauri-apps/api/core";
 import { useFormatter, useTranslations } from "use-intl";
+import { openLocalRecordingsFolder, renameLocalRecording } from "../lib/bridge";
 import { deviceName, isWindows } from "../lib/platform";
 import { LOCAL_EDITION } from "../lib/edition";
 
 type LocalRecording = {
   id: string;
+  title?: string | null;
   stage: string;
   message: string;
   directory: string;
   arec_path: string | null;
   updated_at_ms?: number;
+  created_at_ms?: number;
   bytes: number;
   kept: boolean;
   expires_at_ms: number | null;
 };
 
+type LocalRecordingsListing = {
+  retentionDays: number | null;
+  recordings: LocalRecording[];
+};
+
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** How long an unkept local recording stays, as `local` in Rust clears it. */
-const RETENTION_DAYS = 14;
 
 type LocalT = ReturnType<typeof useTranslations<"desktop.local">>;
 
@@ -46,17 +52,21 @@ export default function LocalModePanel({ signedIn, listAll = false }: { signedIn
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recordings, setRecordings] = useState<LocalRecording[]>([]);
+  const [retentionDays, setRetentionDays] = useState<number | null>(14);
   const [showAll, setShowAll] = useState(listAll);
   const [loaded, setLoaded] = useState(false);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
   const [filter, setFilter] = useState<"all" | "kept" | "attention">("all");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "largest">("newest");
   const refresh = useCallback(
     () =>
-      invoke<LocalRecording[]>("list_local_recordings")
-        .then((rows) => {
-          setRecordings(rows);
+      invoke<LocalRecordingsListing>("list_local_recordings")
+        .then((listing) => {
+          setRecordings(listing.recordings);
+          setRetentionDays(listing.retentionDays);
           setError(null);
         })
         .catch((err) => setError(String(err)))
@@ -99,6 +109,21 @@ export default function LocalModePanel({ signedIn, listAll = false }: { signedIn
     try { await invoke("delete_local_recording", { id: row.id }); await refresh(); }
     catch (err) { setError(String(err)); }
   };
+  const saveRename = async (row: LocalRecording) => {
+    setError(null);
+    try {
+      await renameLocalRecording(row.id, renameDraft);
+      setRenamingId(null);
+      await refresh();
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+  const openFolder = async () => {
+    setError(null);
+    try { await openLocalRecordingsFolder(); }
+    catch (err) { setError(String(err)); }
+  };
   const total = recordings.reduce((sum, row) => sum + row.bytes, 0);
   const visibleRecordings = recordings
     .filter((row) => {
@@ -108,36 +133,79 @@ export default function LocalModePanel({ signedIn, listAll = false }: { signedIn
     })
     .sort((a, b) => {
       if (sortBy === "largest") return b.bytes - a.bytes;
-      const ta = a.updated_at_ms ?? 0;
-      const tb = b.updated_at_ms ?? 0;
+      const ta = a.created_at_ms ?? a.updated_at_ms ?? 0;
+      const tb = b.created_at_ms ?? b.updated_at_ms ?? 0;
       return sortBy === "oldest" ? ta - tb : tb - ta;
     });
-  const recordingCard = (row: LocalRecording) => (
-    <div key={row.id} className="border-t border-subtle pt-2 first:border-t-0 first:pt-0">
-      <div className="flex items-center justify-between gap-2">
-        <p role="status">{row.stage === "ready" ? t("status.ready") : row.arec_path ? t("status.saved", { device: deviceName }) : row.stage === "failed" ? t("status.failed") : t("status.recording", { device: deviceName })}</p>
-        <p className="shrink-0 text-ink-secondary">{formatBytes(row.bytes)}</p>
+  const recordingCard = (row: LocalRecording) => {
+    const recordedAt = row.created_at_ms ?? row.updated_at_ms;
+    const statusLine = row.stage === "ready" ? t("status.ready") : row.arec_path ? t("status.saved", { device: deviceName }) : row.stage === "failed" ? t("status.failed") : t("status.recording", { device: deviceName });
+    const expiry = formatExpiry(t, row);
+    return (
+      <div key={row.id} className="border-t border-subtle pt-2 first:border-t-0 first:pt-0">
+        <div className="flex items-center justify-between gap-2">
+          <p role="status" className="min-w-0 truncate font-medium text-ink-text">{row.title || statusLine}</p>
+          <p className="shrink-0 text-ink-secondary">{formatBytes(row.bytes)}</p>
+        </div>
+        {renamingId === row.id && (
+          <form
+            className="mt-1.5 flex items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveRename(row);
+            }}
+          >
+            <input
+              type="text"
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              placeholder={t("renamePlaceholder")}
+              aria-label={t("renamePlaceholder")}
+              autoFocus
+              className="min-w-0 flex-1 rounded-sm border border-subtle bg-surface px-2 py-0.5 text-[11px] text-ink-text focus:outline-none focus:ring-1 focus:ring-flash-500"
+            />
+            <button type="submit" className="rounded-sm bg-flash-500 px-2 py-0.5 font-semibold text-white">{t("save")}</button>
+            <button type="button" className="text-ink-secondary" onClick={() => setRenamingId(null)}>{t("cancel")}</button>
+          </form>
+        )}
+        <p className="text-ink-secondary">
+          {showAll && recordedAt && `${format.dateTime(new Date(recordedAt), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}${expiry ? " · " : ""}`}
+          {expiry}
+        </p>
+        {row.stage !== "ready" && <p className="mt-1 text-ink-secondary">{row.stage === "failed" ? row.message : t("preparing")}</p>}
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          {row.arec_path && <button type="button" className="rounded-sm bg-row-hover px-2 py-1 font-semibold text-ink-text" onClick={() => void copyPath(row.arec_path!)}>{copiedPath === row.arec_path ? t("pathCopied") : t("copyArecPath")}</button>}
+          <button type="button" className="text-flash-600" onClick={() => void action("show_local_viewer", row)}>{t("open")}</button>
+          <button type="button" className="text-flash-600" onClick={() => void action("open_local_recording", row)}>{isWindows ? t("showInExplorer") : t("showInFinder")}</button>
+          <button
+            type="button"
+            className="text-flash-600"
+            onClick={() => {
+              setRenamingId(row.id);
+              setRenameDraft(row.title ?? "");
+            }}
+          >
+            {t("rename")}
+          </button>
+          {row.stage === "failed" && (LOCAL_EDITION || signedIn) && <button type="button" className="text-flash-600" onClick={() => void action("retry_local_recording", row)}>{t("retry")}</button>}
+          <button type="button" className="text-flash-600" onClick={() => void setKept(row)}>{row.kept ? t("stopKeeping") : t("keep")}</button>
+          {confirmingId === row.id
+            ? (<><button type="button" className="font-semibold text-flash-600" onClick={() => void remove(row)}>{t("moveToTrash")}</button>
+                <button type="button" className="text-ink-secondary" onClick={() => setConfirmingId(null)}>{t("cancel")}</button></>)
+            : <button type="button" className="text-ink-secondary" onClick={() => setConfirmingId(row.id)}>{t("delete")}</button>}
+        </div>
       </div>
-      <p className="text-ink-secondary">
-        {showAll && row.updated_at_ms && `${format.dateTime(new Date(row.updated_at_ms), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · `}
-        {formatExpiry(t, row)}
-      </p>
-      {row.stage !== "ready" && <p className="mt-1 text-ink-secondary">{row.stage === "failed" ? row.message : t("preparing")}</p>}
-      <div className="mt-2 flex flex-wrap items-center gap-3">
-        {row.arec_path && <button type="button" className="rounded-sm bg-row-hover px-2 py-1 font-semibold text-ink-text" onClick={() => void copyPath(row.arec_path!)}>{copiedPath === row.arec_path ? t("pathCopied") : t("copyArecPath")}</button>}
-        <button type="button" className="text-flash-600" onClick={() => void action("show_local_viewer", row)}>{t("open")}</button>
-        <button type="button" className="text-flash-600" onClick={() => void action("open_local_recording", row)}>{isWindows ? t("showInExplorer") : t("showInFinder")}</button>
-        {row.stage === "failed" && (LOCAL_EDITION || signedIn) && <button type="button" className="text-flash-600" onClick={() => void action("retry_local_recording", row)}>{t("retry")}</button>}
-        <button type="button" className="text-flash-600" onClick={() => void setKept(row)}>{row.kept ? t("stopKeeping") : t("keep")}</button>
-        {confirmingId === row.id
-          ? (<><button type="button" className="font-semibold text-flash-600" onClick={() => void remove(row)}>{t("moveToTrash")}</button>
-              <button type="button" className="text-ink-secondary" onClick={() => setConfirmingId(null)}>{t("cancel")}</button></>)
-          : <button type="button" className="text-ink-secondary" onClick={() => setConfirmingId(row.id)}>{t("delete")}</button>}
-      </div>
-    </div>
-  );
+    );
+  };
   if (signedIn && !error && recordings.length === 0) {
-    return listAll && loaded ? <p className="px-1 py-6 text-center text-[13px] text-ink-secondary">{t("empty")}</p> : null;
+    return listAll && loaded ? (
+      <div className="space-y-3 px-1 py-6 text-center text-[13px] text-ink-secondary">
+        <p>{t("empty")}</p>
+        <button type="button" className="text-[12px] font-medium text-flash-600 hover:underline" onClick={() => void openFolder()}>
+          {t("openFolder")}
+        </button>
+      </div>
+    ) : null;
   }
 
   return (
@@ -145,7 +213,20 @@ export default function LocalModePanel({ signedIn, listAll = false }: { signedIn
       {!LOCAL_EDITION && !signedIn && <button type="button" onClick={() => void signIn()} disabled={busy}
         className="text-flash-600 disabled:opacity-40">{busy ? t("openingSignIn") : t("signInToRecord")}</button>}
       {error && <p role="alert" className="text-flash-600">{error}</p>}
-      {recordings.length > 0 && <p className="text-ink-secondary">{t("totalOnDevice", { size: formatBytes(total), device: deviceName, days: RETENTION_DAYS })}</p>}
+      {recordings.length > 0 && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-ink-secondary">
+            {retentionDays != null
+              ? t("totalOnDevice", { size: formatBytes(total), device: deviceName, days: retentionDays })
+              : t("totalOnDeviceNever", { size: formatBytes(total), device: deviceName })}
+          </p>
+          {listAll && (
+            <button type="button" className="shrink-0 font-medium text-flash-600 hover:underline" onClick={() => void openFolder()}>
+              {t("openFolder")}
+            </button>
+          )}
+        </div>
+      )}
       {/* Windows has no on-device speech engine: say where the audio goes. */}
       {!LOCAL_EDITION && isWindows && <p className="text-ink-secondary">{t("windowsAudio")}</p>}
       {listAll && recordings.length > 0 && (

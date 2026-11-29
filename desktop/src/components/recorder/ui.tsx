@@ -250,7 +250,7 @@ export function Switch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flash-500 focus-visible:ring-offset-1 ${
         checked ? "bg-flash-500" : "bg-stone-400"
       } disabled:opacity-50`}
     >
@@ -523,14 +523,25 @@ export function InlineSelect<T extends string>({
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const current = items.find((i) => i.value === value) ?? items[0];
   useEffect(() => {
     if (!open) return;
+    const selectedIndex = items.findIndex((i) => i.value === value && !i.disabled);
+    const firstEnabled = items.findIndex((i) => !i.disabled);
+    const focusIndex = selectedIndex >= 0 ? selectedIndex : firstEnabled;
+    if (focusIndex >= 0) {
+      optionRefs.current[focusIndex]?.focus();
+    }
     function onDoc(e: MouseEvent): void {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
     }
     function onKey(e: KeyboardEvent): void {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     }
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
@@ -538,16 +549,26 @@ export function InlineSelect<T extends string>({
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, items, value]);
+  const moveFocus = (from: number, delta: number) => {
+    for (let step = 1; step <= items.length; step++) {
+      const idx = (from + delta * step + items.length) % items.length;
+      if (!items[idx]?.disabled) {
+        optionRefs.current[idx]?.focus();
+        return;
+      }
+    }
+  };
   return (
     <div ref={wrapRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => setOpen((o) => !o)}
-        className="flex max-w-[150px] items-center gap-1 rounded-lg px-2 py-1 text-[16px] font-semibold text-ink-text hover:bg-row"
+        className="flex max-w-[150px] items-center gap-1 rounded-lg px-2 py-1 text-[16px] font-semibold text-ink-text hover:bg-row focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flash-500"
       >
         <span className="truncate">{current?.label ?? ""}</span>
         <Icon name="chevronDown" size={18} className={`transition-transform ${open ? "rotate-180" : ""}`} />
@@ -555,11 +576,15 @@ export function InlineSelect<T extends string>({
       {open && (
         <div
           role="listbox"
+          aria-label={ariaLabel}
           className="absolute right-0 top-full z-40 mt-1 min-w-[180px] max-w-[260px] overflow-hidden rounded-xl bg-surface py-1 shadow-pop animate-pop-in"
         >
-          {items.map((item) => (
+          {items.map((item, idx) => (
             <button
               key={item.value}
+              ref={(el) => {
+                optionRefs.current[idx] = el;
+              }}
               type="button"
               role="option"
               aria-selected={item.value === value}
@@ -567,8 +592,24 @@ export function InlineSelect<T extends string>({
               onClick={() => {
                 onChange(item.value);
                 setOpen(false);
+                triggerRef.current?.focus();
               }}
-              className={`block w-full truncate px-3 py-2 text-left text-[15px] ${
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  moveFocus(idx, 1);
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  moveFocus(idx, -1);
+                } else if (e.key === "Home") {
+                  e.preventDefault();
+                  moveFocus(items.length - 1, 1);
+                } else if (e.key === "End") {
+                  e.preventDefault();
+                  moveFocus(0, -1);
+                }
+              }}
+              className={`block w-full truncate px-3 py-2 text-left text-[15px] focus-visible:bg-row focus-visible:outline-none ${
                 item.value === value ? "bg-sheet-link-soft text-sheet-link" : "text-ink-text hover:bg-row"
               } disabled:opacity-50`}
             >
@@ -620,5 +661,10 @@ export function Notice({ tone, children }: { tone: "info" | "warn" | "error" | "
         : tone === "ok"
           ? "border-status-ok-line bg-status-ok-soft text-status-ok"
           : "border-subtle bg-row text-ink-secondary";
-  return <div className={`rounded-xl border px-3 py-2 text-[12px] leading-snug ${cls}`}>{children}</div>;
+  const role = tone === "error" || tone === "warn" ? "alert" : "status";
+  return (
+    <div role={role} className={`rounded-xl border px-3 py-2 text-[12px] leading-snug ${cls}`}>
+      {children}
+    </div>
+  );
 }

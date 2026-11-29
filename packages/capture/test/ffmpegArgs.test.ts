@@ -132,3 +132,45 @@ describe("even", () => {
     expect(even(720)).toBe(720);
   });
 });
+
+describe("quality, region crop, and dual Linux audio (#183, #184, #186)", () => {
+  const base = { fps: 30, encoder: "libx264" as const, output: "/tmp/out.mp4" };
+
+  it("maps small, balanced, and high quality levels for each encoder", () => {
+    expect(buildFfmpegArgs({ ...base, video: { backend: "x11grab", xDisplay: ":0" }, quality: "small" })).toContain("28");
+    expect(buildFfmpegArgs({ ...base, video: { backend: "x11grab", xDisplay: ":0" }, quality: "high" })).toContain("18");
+    expect(buildFfmpegArgs({ ...base, encoder: "h264_videotoolbox", video: { backend: "avfoundation", device: "0" }, quality: "small" })).toContain("3M");
+    expect(buildFfmpegArgs({ ...base, encoder: "h264_mf", video: { backend: "ddagrab", outputIndex: 0 }, quality: "high" })).toContain("16M");
+  });
+
+  it("applies crop filter for region capture on ddagrab and avfoundation", () => {
+    const dda = buildFfmpegArgs({
+      ...base,
+      encoder: "h264_mf",
+      video: { backend: "ddagrab", outputIndex: 0 },
+      crop: { x: 100, y: 50, width: 641, height: 481 },
+    });
+    const vf = dda[dda.indexOf("-vf") + 1];
+    expect(vf).toContain("hwdownload,format=bgra,crop=640:480:100:50,");
+
+    const mac = buildFfmpegArgs({
+      ...base,
+      encoder: "h264_videotoolbox",
+      video: { backend: "avfoundation", device: "0" },
+      crop: { x: 10, y: 20, width: 800, height: 600 },
+    });
+    expect(mac[mac.indexOf("-vf") + 1]).toContain("crop=800:600:10:20,");
+  });
+
+  it("mixes mic and system audio monitor on Linux with amix", () => {
+    const args = buildFfmpegArgs({
+      ...base,
+      video: { backend: "x11grab", xDisplay: ":0" },
+      audio: { backend: "pulse", device: "default" },
+      extraAudio: { backend: "pulse", device: "alsa_output.pci.monitor" },
+    });
+    expect(args).toContain("-filter_complex");
+    expect(args).toContain("[1:a][2:a]amix=inputs=2:duration=longest[aout]");
+    expect(args).toContain("[aout]");
+  });
+});

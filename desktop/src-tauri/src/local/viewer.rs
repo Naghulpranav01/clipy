@@ -29,6 +29,7 @@ pub struct FrameDto {
 #[serde(rename_all = "camelCase")]
 pub struct LocalRecordingDto {
     id: String,
+    title: Option<String>,
     directory: PathBuf,
     video_path: PathBuf,
     arec_path: PathBuf,
@@ -50,6 +51,10 @@ fn read_json(path: &Path) -> Value {
 
 pub fn read<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<LocalRecordingDto> {
     let dir = super::directory(app, id)?;
+    read_from_dir(id, &dir)
+}
+
+pub fn read_from_dir(id: &str, dir: &Path) -> Result<LocalRecordingDto> {
     let status = read_json(&dir.join("status.json"));
     if status.is_null() {
         bail!("Recording not found on this Mac");
@@ -57,6 +62,7 @@ pub fn read<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<LocalRecordingDt
     let metadata = read_json(&dir.join("metadata.json"));
     let transcript = read_json(&dir.join("transcript.json"));
     let interactions = read_json(&dir.join("recording.cursor.json"));
+    let details = super::read_agent_details(dir);
     let segments = transcript["segments"]
         .as_array()
         .into_iter()
@@ -85,13 +91,18 @@ pub fn read<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<LocalRecordingDt
         .as_array()
         .map(|events| events.iter().filter(|e| e["kind"] == "down").count())
         .unwrap_or(0);
+    let recorded_at_ms = metadata["createdAtMs"]
+        .as_u64()
+        .or_else(|| status["updated_at_ms"].as_u64())
+        .unwrap_or(0);
     Ok(LocalRecordingDto {
         id: id.to_string(),
+        title: details.title,
         video_path: dir.join("recording.mp4"),
         arec_path: dir.join("recording.arec"),
-        directory: dir,
+        directory: dir.to_path_buf(),
         duration_ms: metadata["duration_ms"].as_u64().unwrap_or(0),
-        recorded_at_ms: status["updated_at_ms"].as_u64().unwrap_or(0),
+        recorded_at_ms,
         stage: status["stage"].as_str().unwrap_or("").to_string(),
         message: status["message"].as_str().unwrap_or("").to_string(),
         segments,
@@ -158,6 +169,89 @@ pub fn show_path<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<()> {
 #[tauri::command]
 pub fn read_local_recording(app: AppHandle, id: String) -> Result<LocalRecordingDto, String> {
     read(&app, &id).map_err(|e| format!("{e:#}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn read_from_dir_reads_segments_frames_clicks_and_created_at_with_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("status.json"),
+            serde_json::to_vec(&json!({
+                "id": "rec-1",
+                "stage": "ready",
+                "message": "Done",
+                "updated_at_ms": 2000
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("metadata.json"),
+            serde_json::to_vec(&json!({
+                "duration_ms": 5400,
+                "createdAtMs": 1000
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("transcript.json"),
+            serde_json::to_vec(&json!({
+                "segments": [{ "startMs": 100, "endMs": 800, "text": "hello world" }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("frames.json"),
+            serde_json::to_vec(&json!([
+                { "timestampMs": 500, "frameTimeMs": 512.4, "reason": "click", "frame": "frames/001.jpg" }
+            ]))
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("recording.cursor.json"),
+            serde_json::to_vec(&json!({
+                "events": [
+                    { "kind": "move" },
+                    { "kind": "down" },
+                    { "kind": "down" }
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("agent-details.json"),
+            serde_json::to_vec(&json!({ "title": "Login bug" })).unwrap(),
+        )
+        .unwrap();
+
+        let dto = read_from_dir("rec-1", dir.path()).unwrap();
+        assert_eq!(dto.recorded_at_ms, 1000);
+        assert_eq!(dto.title.as_deref(), Some("Login bug"));
+        assert_eq!(dto.duration_ms, 5400);
+        assert_eq!(dto.segments.len(), 1);
+        assert_eq!(dto.segments[0].text, "hello world");
+        assert_eq!(dto.frames.len(), 1);
+        assert_eq!(dto.frames[0].frame_time_ms, 512);
+        assert_eq!(dto.click_count, 2);
+
+        // Fallback to updated_at_ms when createdAtMs is missing.
+        std::fs::write(
+            dir.path().join("metadata.json"),
+            serde_json::to_vec(&json!({ "duration_ms": 5400 })).unwrap(),
+        )
+        .unwrap();
+        let fallback = read_from_dir("rec-1", dir.path()).unwrap();
+        assert_eq!(fallback.recorded_at_ms, 2000);
+    }
 }
 
 #[tauri::command]

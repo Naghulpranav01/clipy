@@ -1,13 +1,13 @@
 import { z } from "zod";
 
-export const MODEL_PRESETS = ["openrouter", "openai", "gemini", "groq", "ollama", "lmstudio", "custom"] as const;
+export const MODEL_PRESETS = ["openrouter", "openai", "gemini", "groq", "deepseek", "ollama", "lmstudio", "custom"] as const;
 export type ModelPreset = (typeof MODEL_PRESETS)[number];
 
 export const LOCAL_TRANSCRIPTION_MODELS = ["english-fast", "multilingual"] as const;
 export type LocalTranscriptionModel = (typeof LOCAL_TRANSCRIPTION_MODELS)[number];
 
 /** Hosted transcription services that take only a key (and optionally a model). */
-export const KEYED_TRANSCRIPTION_KINDS = ["deepgram", "assemblyai", "elevenlabs", "gemini"] as const;
+export const KEYED_TRANSCRIPTION_KINDS = ["deepgram", "assemblyai", "elevenlabs", "gemini", "revai"] as const;
 
 /** Every value `transcription.kind` and `CLIPY_TRANSCRIBE` accept. */
 export const TRANSCRIPTION_KINDS = [
@@ -38,10 +38,10 @@ export interface StoredModel {
  */
 export type StoredTranscription =
   | { kind: "none" }
-  | { kind: "local"; model?: LocalTranscriptionModel }
-  | { kind: "openai" | "groq"; apiKey: string; model?: string }
-  | { kind: "openai-compatible"; baseUrl: string; apiKey?: string; model: string }
-  | { kind: (typeof KEYED_TRANSCRIPTION_KINDS)[number]; apiKey: string; model?: string };
+  | { kind: "local"; model?: LocalTranscriptionModel; language?: string }
+  | { kind: "openai" | "groq"; apiKey: string; model?: string; language?: string }
+  | { kind: "openai-compatible"; baseUrl: string; apiKey?: string; model: string; language?: string }
+  | { kind: (typeof KEYED_TRANSCRIPTION_KINDS)[number]; apiKey: string; model?: string; language?: string };
 
 /**
  * The settings file (`config.json`, mode 0600). Every field is optional; a
@@ -91,12 +91,17 @@ const storedModelSchema = z.strictObject({
   baseUrl: httpUrl.optional(),
 });
 
+const isoLanguage = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z]{2}$/, "must be a two-letter ISO 639-1 language code");
+
 const storedTranscriptionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("none") }),
-  z.strictObject({ kind: z.literal("local"), model: z.enum(LOCAL_TRANSCRIPTION_MODELS).optional() }),
-  z.strictObject({ kind: z.enum(["openai", "groq"]), apiKey: nonEmpty, model: nonEmpty.optional() }),
-  z.strictObject({ kind: z.literal("openai-compatible"), baseUrl: httpUrl, apiKey: nonEmpty.optional(), model: nonEmpty }),
-  z.strictObject({ kind: z.enum(KEYED_TRANSCRIPTION_KINDS), apiKey: nonEmpty, model: nonEmpty.optional() }),
+  z.strictObject({ kind: z.literal("local"), model: z.enum(LOCAL_TRANSCRIPTION_MODELS).optional(), language: isoLanguage.optional() }),
+  z.strictObject({ kind: z.enum(["openai", "groq"]), apiKey: nonEmpty, model: nonEmpty.optional(), language: isoLanguage.optional() }),
+  z.strictObject({ kind: z.literal("openai-compatible"), baseUrl: httpUrl, apiKey: nonEmpty.optional(), model: nonEmpty, language: isoLanguage.optional() }),
+  z.strictObject({ kind: z.enum(KEYED_TRANSCRIPTION_KINDS), apiKey: nonEmpty, model: nonEmpty.optional(), language: isoLanguage.optional() }),
 ]);
 
 export const storedConfigSchema = z.looseObject({
@@ -115,6 +120,9 @@ export function describeIssues(error: z.ZodError): string {
     .map((issue) => {
       const path = issue.path.map(String);
       let message = issue.message;
+      if (path.length === 1 && path[0] === "version") {
+        message = "must be 1 (this file may have been saved by a newer version of Clipy Local; please update Clipy Local)";
+      }
       if (issue.code === "invalid_union" && "discriminator" in issue && typeof issue.discriminator === "string") {
         if (path[path.length - 1] !== issue.discriminator) path.push(issue.discriminator);
         message = `must be one of ${TRANSCRIPTION_KINDS.join(", ")}`;

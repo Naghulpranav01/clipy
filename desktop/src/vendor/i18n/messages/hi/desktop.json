@@ -21,7 +21,8 @@
       "localProcessing": "प्रोसेस हो रहा है…",
       "localReady": "तैयार",
       "signedInAs": "{email} के रूप में साइन इन",
-      "signOut": "साइन आउट करें"
+      "signOut": "साइन आउट करें",
+      "openRecordingsFolder": "रिकॉर्डिंग फ़ोल्डर खोलें"
     },
     "tooltip": {
       "starting": "Clipy, शुरू हो रहा है…",
@@ -128,7 +129,75 @@
       "pitch": "ऐसे शेयर लिंक चाहिए जिन्हें कोई भी देख सके, बिना कुंजी संभाले AI और टीम वर्कस्पेस? वह पूरा {fullApp} ऐप है, जो अलग से डाउनलोड होता है।",
       "button": "{fullApp} पाएँ"
     },
-    "empty": "अभी कोई लोकल रिकॉर्डिंग नहीं है"
+    "empty": "अभी कोई लोकल रिकॉर्डिंग नहीं है",
+    "destination": {
+      "label": "लोकल AI",
+      "title": "वीडियो, AREC और ट्रांसक्रिप्ट इस {device} पर सहेजे जाते हैं"
+    },
+    "mismatch": {
+      "title": "Clipy Local का यह बिल्ड मेल नहीं खाता",
+      "body": "इसकी विंडो Clipy Local के लिए बनी है, लेकिन ऐप {binary} है। pnpm tauri:build (या pnpm tauri:dev) से दोबारा बिल्ड करें।",
+      "cloud": "आधिकारिक Clipy ऐप",
+      "local": "Clipy Local",
+      "older": "Clipy का पुराना बिल्ड"
+    },
+    "preferences": {
+      "sectionTitle": "AI and transcription",
+      "loading": "Loading settings…",
+      "privacyNoticeMac": "With no model provider and Apple Speech, nothing leaves this {device}. A model provider receives the transcript text, click labels and a bounded sample of pointer and key events. A transcription key sends the audio to that provider.",
+      "privacyNoticeWindows": "With no model provider and a downloaded transcription model, nothing leaves this {device}. A model provider receives the transcript text, click labels and a bounded sample of pointer and key events. A transcription key sends the audio to that provider.",
+      "about": "About",
+      "projectLabel": "Clipy Local",
+      "versionHint": "Version {version} · source and setup notes",
+      "sourceHint": "Source and setup notes",
+      "whatsNewLabel": "What's new",
+      "whatsNewHint": "New features, and a place to try each one",
+      "releasesLabel": "Releases",
+      "releasesHint": "New versions of Clipy Local",
+      "rulesOnly": "Rules only",
+      "customUrl": "Custom URL",
+      "apiKey": "API key",
+      "providerApiKey": "{provider} API key",
+      "keySaved": "{label} saved",
+      "replace": "Replace",
+      "optionalPlaceholder": "{label} (optional)",
+      "keepSavedKey": "Keep the saved key",
+      "leaveEmptyToRemove": "Leave empty and save to remove it.",
+      "momentSelection": "Moment selection",
+      "momentSelectionSubtitle": "Rules pick moments from your clicks, Flare and drawing. A model can also pick the moments you point out while talking.",
+      "modelName": "Model",
+      "modelDefaultPlaceholder": "Model (default {model})",
+      "modelNamePlaceholder": "Model name",
+      "baseUrl": "Base URL",
+      "baseUrlDefaultPlaceholder": "Base URL (default {url})",
+      "baseUrlExamplePlaceholder": "Base URL, for example http://127.0.0.1:8080/v1",
+      "savedRulesOnly": "Saved. Moments come from rules only.",
+      "savedProvider": "Saved. {provider} picks spoken cues from the next recording.",
+      "saving": "Saving…",
+      "save": "Save",
+      "transcription": "Transcription",
+      "transcriptionSubtitleMac": "On this Mac with Apple Speech, while you record. The audio never leaves this Mac.",
+      "transcriptionSubtitleWindows": "A downloaded model transcribes on this PC. A provider key sends the audio to that provider instead.",
+      "transcriptionOptionMac": "On this Mac (Apple Speech)",
+      "transcriptionOptionEnglishFast": "English, fast (download, about 104 MB)",
+      "transcriptionOptionMultilingual": "All languages (download, about 161 MB)",
+      "transcriptionOptionKeyed": "{provider} (your key)",
+      "transcriptionModel": "Transcription model",
+      "transcriptionModelPlaceholder": "Model (optional, the provider's default otherwise)",
+      "savedNextRecording": "Saved. Used from the next recording.",
+      "downloaded": "Downloaded. Transcribes on this {device}.",
+      "removeModel": "Remove ({size})",
+      "checkingDownload": "Checking the download…",
+      "downloadingProgress": "Downloading {received} of {total}",
+      "cancel": "Cancel",
+      "notDownloaded": "Not downloaded yet ({size}).",
+      "download": "Download"
+    },
+    "openFolder": "फ़ोल्डर खोलें",
+    "rename": "नाम बदलें",
+    "renamePlaceholder": "रिकॉर्डिंग का शीर्षक",
+    "save": "सहेजें",
+    "totalOnDeviceNever": "इस {device} पर {size} · हटाने तक सहेजा गया"
   },
   "whatsNewCard": {
     "updatedTo": "{version} पर अपडेट हुआ",
@@ -265,7 +334,15 @@
       "title": "भाषा",
       "subtitle": "मेन्यू, विंडो और नोटिफ़िकेशन। सिस्टम डिफ़ॉल्ट आपकी {os} भाषा का पालन करता है।",
       "label": "भाषा"
-    }
+    },
+    "localInfoLocal": "लोकल रिकॉर्डिंग और उनका AREC संदर्भ इस {device} पर Clipy के फ़ोल्डर में रहते हैं और सहेजे न जाने पर {days} दिनों के बाद हट जाते हैं।",
+    "localRetention": {
+      "title": "लोकल रिकॉर्डिंग सहेजकर रखें",
+      "subtitle": "बिना पिन की गई रिकॉर्डिंग ट्रैश में जाने से पहले कितने समय तक रहें।",
+      "days": "{days} दिन",
+      "never": "कभी नहीं"
+    },
+    "localInfoNever": "लोकल रिकॉर्डिंग और उनका AREC संदर्भ इस {device} पर Clipy के फ़ोल्डर में तब तक रहते हैं जब तक आप उन्हें हटा न दें।"
   },
   "ui": {
     "on": "चालू",
@@ -362,7 +439,8 @@
     "clearLabel": "शॉर्टकट हटाएं",
     "clear": "हटाएं",
     "startStop": "शुरू / रोकें",
-    "worksAnywhere": "हर जगह काम करता है"
+    "worksAnywhere": "हर जगह काम करता है",
+    "shortcutConflict": "कोई अन्य ऐप या शॉर्टकट पहले से इस कुंजी का उपयोग कर रहा है।"
   },
   "effects": {
     "title": "इफ़ेक्ट",
@@ -634,14 +712,16 @@
       "confirmTitle": "इस {device} पर साइन आउट करें?",
       "confirmBody": "आपकी रिकॉर्डिंग आपकी लाइब्रेरी में रहती हैं। अगला व्यक्ति जो साइन इन करेगा, वह अपने अकाउंट में रिकॉर्ड करेगा।",
       "cancel": "रद्द करें"
-    }
+    },
+    "openLocalProject": "Clipy Local प्रोजेक्ट खोलें"
   },
   "notes": {
     "title": "नोट्स",
     "smaller": "छोटा टेक्स्ट",
     "larger": "बड़ा टेक्स्ट",
     "hide": "नोट्स छिपाएं",
-    "placeholder": "बोलने के पॉइंट, लिंक, वह बात जो आप हमेशा बताना भूल जाते हैं…"
+    "placeholder": "बोलने के पॉइंट, लिंक, वह बात जो आप हमेशा बताना भूल जाते हैं…",
+    "privacyNote": "इसे केवल आप देख सकते हैं। यह कभी भी रिकॉर्डिंग का हिस्सा नहीं होता।"
   },
   "webcamControls": {
     "small": "छोटा कैमरा",
@@ -759,7 +839,11 @@
     "keyMoments": "अहम पल",
     "transcript": "ट्रांसक्रिप्ट",
     "noSpeech": "कोई आवाज़ पहचानी नहीं गई।",
-    "transcribing": "ट्रांसक्राइब हो रहा है…"
+    "transcribing": "ट्रांसक्राइब हो रहा है…",
+    "rename": "नाम बदलें",
+    "renamePlaceholder": "रिकॉर्डिंग का शीर्षक",
+    "save": "सहेजें",
+    "cancel": "रद्द करें"
   },
   "whatsNew": {
     "features": {
@@ -927,7 +1011,8 @@
       "agentRunLocal": "CLI एक बार इंस्टॉल करें, फिर आपका एजेंट --local के साथ Clipy Local से रिकॉर्ड करता है। कुछ भी अपलोड नहीं होता और किसी अकाउंट की ज़रूरत नहीं।",
       "agentThen": "फिर अपने एजेंट से कोई बदलाव जांचने और Clipy से सबूत भेजने को कहें।",
       "agentThenLocal": "फिर अपने एजेंट से कोई बदलाव जाँचने को कहें और सबूत के तौर पर AREC का पाथ लें।",
-      "howItWorks": "यह कैसे काम करता है ↗"
+      "howItWorks": "यह कैसे काम करता है ↗",
+      "screenshotNoteLocal": "इस कंप्यूटर से कुछ भी बाहर नहीं जाता"
     }
   },
   "onboarding": {
@@ -1076,7 +1161,8 @@
       "trayHint": "Windows नए आइकन <key>^</key> के पीछे छिपा देता है। Clipy को एक क्लिक की दूरी पर रखने के लिए इसे टास्कबार पर खींचें।",
       "trayTime": "9:41 AM",
       "trayDay": "मंगलवार",
-      "startRecording": "रिकॉर्डिंग शुरू करें"
+      "startRecording": "रिकॉर्डिंग शुरू करें",
+      "arecSaved": "AREC सहेजा गया"
     }
   },
   "clipboard": {

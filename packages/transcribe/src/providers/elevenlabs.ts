@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { readFile } from "node:fs/promises";
 import { joinUrl, ProviderError, requestJson } from "./http.js";
-import { groupWordsIntoSegments, toTimeline } from "../chunking.js";
+import { groupWordsIntoSegments, toTimeline, wordJoinerForLanguage } from "../chunking.js";
 import type { AudioInput, EngineOutput } from "./common.js";
 
 export const ELEVENLABS_BASE_URL = "https://api.elevenlabs.io";
@@ -20,7 +20,7 @@ const Answer = z
 
 export async function transcribeElevenLabs(
   input: AudioInput,
-  config: { apiKey: string; model?: string; baseUrl?: string },
+  config: { apiKey: string; model?: string; baseUrl?: string; language?: string },
 ): Promise<EngineOutput> {
   const provider = "elevenlabs";
   const model = config.model || ELEVENLABS_DEFAULT_MODEL;
@@ -30,6 +30,7 @@ export async function transcribeElevenLabs(
   form.append("file", new Blob([new Uint8Array(audio)], { type: "audio/wav" }), "audio.wav");
   form.append("timestamps_granularity", "word");
   form.append("tag_audio_events", "false");
+  if (config.language) form.append("language_code", config.language);
   const raw = await requestJson(
     provider,
     joinUrl(config.baseUrl || ELEVENLABS_BASE_URL, "v1/speech-to-text"),
@@ -42,10 +43,11 @@ export async function transcribeElevenLabs(
   const words = (parsed.data.words ?? [])
     .filter((w) => (w.type ?? "word") === "word" && typeof w.start === "number" && typeof w.end === "number")
     .map((w) => ({ start: w.start as number, end: w.end as number, text: w.text }));
+  const joiner = wordJoinerForLanguage(parsed.data.language_code ?? config.language);
   input.onProgress?.(1);
   return {
-    segments: toTimeline(groupWordsIntoSegments(words)),
-    language: parsed.data.language_code ?? undefined,
+    segments: toTimeline(groupWordsIntoSegments(words, joiner), input.info.durationSec),
+    language: parsed.data.language_code ?? config.language ?? undefined,
     engine: `elevenlabs:${model}`,
     gaps: [],
   };

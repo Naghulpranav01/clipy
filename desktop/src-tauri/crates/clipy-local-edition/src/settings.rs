@@ -60,6 +60,8 @@ pub enum ModelPreset {
     Gemini,
     #[serde(rename = "groq")]
     Groq,
+    #[serde(rename = "deepseek")]
+    DeepSeek,
     #[serde(rename = "ollama")]
     Ollama,
     #[serde(rename = "lmstudio")]
@@ -77,6 +79,7 @@ impl ModelPreset {
             ModelPreset::OpenAi => Preset::OpenAi,
             ModelPreset::Gemini => Preset::Gemini,
             ModelPreset::Groq => Preset::Groq,
+            ModelPreset::DeepSeek => Preset::DeepSeek,
             ModelPreset::Ollama => Preset::Ollama,
             ModelPreset::LmStudio => Preset::LmStudio,
             ModelPreset::Custom => Preset::Custom,
@@ -987,6 +990,7 @@ mod tests {
             (ModelPreset::OpenAi, "openai"),
             (ModelPreset::Gemini, "gemini"),
             (ModelPreset::Groq, "groq"),
+            (ModelPreset::DeepSeek, "deepseek"),
             (ModelPreset::Ollama, "ollama"),
             (ModelPreset::LmStudio, "lmstudio"),
             (ModelPreset::Custom, "custom"),
@@ -1453,6 +1457,41 @@ mod tests {
             let config = stt_config(kind, None, Some("SECRET")).unwrap();
             assert_eq!(config.kind(), kind.id());
             assert!(!format!("{config:?}").contains("SECRET"));
+        }
+    }
+
+    #[test]
+    fn settings_round_trips_across_platforms() {
+        let all_platforms = [Platform::Mac, Platform::Windows];
+        let all_kinds = [
+            TranscriptionKind::Apple,
+            TranscriptionKind::Local,
+            TranscriptionKind::OpenAi,
+            TranscriptionKind::Groq,
+            TranscriptionKind::Deepgram,
+            TranscriptionKind::AssemblyAi,
+            TranscriptionKind::ElevenLabs,
+            TranscriptionKind::Gemini,
+            TranscriptionKind::None,
+        ];
+        for p in all_platforms {
+            for k in all_kinds {
+                let mut s = StoredSettings::defaults(p);
+                s.transcription.kind = k;
+                if k != TranscriptionKind::Local {
+                    s.transcription.local_model = None;
+                }
+                let loaded = StoredSettings::from_value(Some(&s.to_value()), p);
+                if k.allowed_on(p) {
+                    assert_eq!(loaded, s, "round trip failed on {p:?} for {k:?}");
+                } else {
+                    assert_eq!(
+                        loaded.transcription.kind,
+                        StoredSettings::defaults(p).transcription.kind,
+                        "disallowed kind {k:?} on {p:?} should fall back to platform default"
+                    );
+                }
+            }
         }
     }
 }

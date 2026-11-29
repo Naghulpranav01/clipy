@@ -7,6 +7,7 @@ import { deviceName, isWindows } from "../lib/platform";
 import { findTranscriptMatches, groupTranscriptLines } from "../lib/transcriptLines";
 import {
   readLocalRecording,
+  renameLocalRecording,
   revealLocalRecordingFile,
   updateOpenLocalArec,
   type LocalRecordingDto,
@@ -43,6 +44,8 @@ export default function Viewer() {
   const [position, setPosition] = useState(0);
   const [copied, setCopied] = useState(false);
   const [copiedTranscript, setCopiedTranscript] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [matchCursor, setMatchCursor] = useState(0);
   const [autoOpen, setAutoOpen] = useState<"on" | "turningOff" | "off" | "dismissed">("on");
@@ -174,8 +177,54 @@ export default function Viewer() {
       <header className="flex items-center gap-4 border-b border-subtle px-6 py-3">
         <ClipyWordmark size={22} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-semibold">{t("recordedFrom", { date: recordedOn(recording.recordedAtMs, locale) })}</p>
+          {renaming ? (
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void renameLocalRecording(recording.id, renameDraft)
+                  .then((nextTitle) => {
+                    setRecording((prev) => (prev ? { ...prev, title: nextTitle } : prev));
+                    setRenaming(false);
+                  })
+                  .catch((err) => setError(String(err)));
+              }}
+            >
+              <input
+                type="text"
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                placeholder={t("renamePlaceholder")}
+                aria-label={t("renamePlaceholder")}
+                autoFocus
+                className="min-w-0 flex-1 rounded-lg border border-subtle bg-row px-2.5 py-1 text-[14px] text-ink-text focus:outline-none focus:ring-2 focus:ring-flash-500"
+              />
+              <button type="submit" className="rounded-lg bg-flash-500 px-3 py-1 text-[12px] font-semibold text-white">
+                {t("save")}
+              </button>
+              <button type="button" onClick={() => setRenaming(false)} className="rounded-lg bg-row px-2.5 py-1 text-[12px] text-ink-secondary">
+                {t("cancel")}
+              </button>
+            </form>
+          ) : (
+            <div className="flex items-center gap-2">
+              <p className="truncate text-[15px] font-semibold">
+                {recording.title || t("recordedFrom", { date: recordedOn(recording.recordedAtMs, locale) })}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setRenameDraft(recording.title ?? "");
+                  setRenaming(true);
+                }}
+                className="shrink-0 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-ink-secondary hover:bg-row hover:text-ink-text"
+              >
+                {t("rename")}
+              </button>
+            </div>
+          )}
           <p className="text-[12px] text-ink-secondary">
+            {recording.title ? `${recordedOn(recording.recordedAtMs, locale)} · ` : ""}
             {clock(recording.durationMs)}
             {recording.clickCount > 0 ? ` · ${t("clicks", { count: recording.clickCount })}` : ""}
             {` · ${t("onThisDevice", { device: deviceName })}`}

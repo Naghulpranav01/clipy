@@ -46,7 +46,11 @@ const TRANSCRIPT_CHUNK_MS: u64 = 10_000;
 /// rather than by a size cap: a cap would evict the repro still being worked on
 /// because longer recordings were made after it. Expiry moves the folder to the
 /// Trash, where macOS keeps it recoverable.
-const LOCAL_RETENTION_MS: u64 = 14 * 24 * 60 * 60 * 1000;
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+const DEFAULT_LOCAL_RETENTION_DAYS: u64 = 14;
+const LOCAL_RETENTION_STORE_KEY: &str = "local_retention_days";
+#[cfg(test)]
+const LOCAL_RETENTION_MS: u64 = DEFAULT_LOCAL_RETENTION_DAYS * DAY_MS;
 /// Editor intermediates the AREC never links. Reclaimed once the document is
 /// final so a finished folder keeps only evidence an agent can actually read.
 const RECLAIMABLE: [&str; 3] = [
@@ -114,6 +118,10 @@ pub struct LocalState {
 pub struct Status {
     #[serde(default)]
     pub updated_at_ms: u64,
+    #[serde(default)]
+    pub created_at_ms: u64,
+    #[serde(default)]
+    pub title: Option<String>,
     pub id: String,
     pub stage: String,
     pub message: String,
@@ -459,8 +467,14 @@ fn write_status<R: Runtime>(
     message: &str,
     arec_copied: bool,
 ) -> Result<()> {
+    let updated_at_ms = now_ms()?;
+    let created_at_ms = read_json(&dir.join("metadata.json"))["createdAtMs"]
+        .as_u64()
+        .unwrap_or(updated_at_ms);
     let status = Status {
-        updated_at_ms: now_ms()?,
+        updated_at_ms,
+        created_at_ms,
+        title: read_agent_details(dir).title,
         id: dir
             .file_name()
             .unwrap_or_default()
@@ -1989,10 +2003,67 @@ fn recording_time(ms: u64) -> String {
 /// One pass over the recordings folder: expire, reclaim, then measure.
 /// Takes `trash` as a parameter so the policy is testable without the
 /// macOS-only bridge.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalRecordingsListing {
+    pub retention_days: Option<u64>,
+    pub recordings: Vec<Status>,
+}
+
+fn parse_retention_days(value: Option<&Value>) -> Option<u64> {
+    match value {
+        None => Some(DEFAULT_LOCAL_RETENTION_DAYS),
+        Some(Value::Null) => None,
+        Some(Value::Number(n)) => match n.as_u64() {
+            Some(0) => None,
+            Some(7) => Some(7),
+            Some(14) => Some(14),
+            Some(30) => Some(30),
+            _ => Some(DEFAULT_LOCAL_RETENTION_DAYS),
+        },
+        _ => Some(DEFAULT_LOCAL_RETENTION_DAYS),
+    }
+}
+
+fn load_retention_days<R: Runtime>(app: &AppHandle<R>) -> Option<u64> {
+    use tauri_plugin_store::StoreExt;
+    let value = app
+        .store(crate::commands::SETTINGS_STORE)
+        .ok()
+        .and_then(|store| store.get(LOCAL_RETENTION_STORE_KEY));
+    parse_retention_days(value.as_ref())
+}
+
+#[tauri::command]
+pub fn set_local_retention_days(app: AppHandle, days: Option<u64>) -> Result<Option<u64>, String> {
+    use tauri_plugin_store::StoreExt;
+    let normalized = match days {
+        None | Some(0) => None,
+        Some(7) => Some(7),
+        Some(14) => Some(14),
+        Some(30) => Some(30),
+        Some(other) => {
+            return Err(format!(
+                "Unsupported retention period: {other} days (choose 7, 14, 30, or Never)"
+            ))
+        }
+    };
+    let store = app
+        .store(crate::commands::SETTINGS_STORE)
+        .map_err(|e| e.to_string())?;
+    store.set(
+        LOCAL_RETENTION_STORE_KEY,
+        serde_json::json!(normalized.unwrap_or(0)),
+    );
+    store.save().map_err(|e| e.to_string())?;
+    Ok(normalized)
+}
+
 fn scan_local_recordings(
     root: &Path,
     busy: bool,
     now_ms: u64,
+    retention_days: Option<u64>,
     trash: &dyn Fn(&Path) -> Result<()>,
 ) -> Result<Vec<Status>> {
     if !root.exists() {
@@ -2025,8 +2096,15 @@ fn scan_local_recordings(
                 "Processing interrupted. Saved files remain local; retry to finish.".into();
         }
         row.kept = dir.join("keep").exists();
-        row.expires_at_ms =
-            (!row.kept).then(|| row.updated_at_ms.saturating_add(LOCAL_RETENTION_MS));
+        row.created_at_ms = read_json(&dir.join("metadata.json"))["createdAtMs"]
+            .as_u64()
+            .unwrap_or(row.updated_at_ms);
+        row.title = read_agent_details(&dir).title;
+        row.expires_at_ms = if row.kept {
+            None
+        } else {
+            retention_days.map(|days| row.updated_at_ms.saturating_add(days.saturating_mul(DAY_MS)))
+        };
         // Never expire while a recording is processing: the busy folder is not
         // identifiable from here, and a wrong guess deletes live evidence.
         if !busy && row.expires_at_ms.is_some_and(|at| at <= now_ms) {
@@ -2045,7 +2123,7 @@ fn scan_local_recordings(
         row.bytes = dir_bytes(&dir);
         rows.push(row);
     }
-    rows.sort_by_key(|row| std::cmp::Reverse(row.updated_at_ms));
+    rows.sort_by_key(|row| std::cmp::Reverse(row.created_at_ms));
     Ok(rows)
 }
 
@@ -2053,9 +2131,20 @@ fn trash_folder(dir: &Path) -> Result<()> {
     native(json!({"op":"trash", "directory":dir})).map(|_| ())
 }
 
-fn sweep<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<Status>> {
+fn sweep<R: Runtime>(app: &AppHandle<R>) -> Result<LocalRecordingsListing> {
     let busy = app.state::<LocalState>().busy.load(Ordering::SeqCst);
-    scan_local_recordings(&root(app)?, busy, now_ms()?, &trash_folder)
+    let retention_days = load_retention_days(app);
+    let recordings = scan_local_recordings(
+        &root(app)?,
+        busy,
+        now_ms()?,
+        retention_days,
+        &trash_folder,
+    )?;
+    Ok(LocalRecordingsListing {
+        retention_days,
+        recordings,
+    })
 }
 
 /// One pass at launch, so a folder still clears for someone who tried Local,
@@ -2073,7 +2162,7 @@ pub fn sweep_on_launch<R: Runtime>(app: &AppHandle<R>) {
 }
 
 #[tauri::command]
-pub async fn list_local_recordings(app: AppHandle) -> Result<Vec<Status>, String> {
+pub async fn list_local_recordings(app: AppHandle) -> Result<LocalRecordingsListing, String> {
     // The panel polls this, and a pass stats every file, so keep it off the
     // main thread.
     tauri::async_runtime::spawn_blocking(move || sweep(&app))
@@ -2136,9 +2225,7 @@ pub async fn retry_local_recording(app: AppHandle, id: String) -> Result<(), Str
     start(&app, dir).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub fn open_local_recording(app: AppHandle, id: String) -> Result<(), String> {
-    let dir = directory(&app, &id).map_err(|e| e.to_string())?;
+fn open_folder_in_file_manager(dir: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("/usr/bin/open")
@@ -2162,6 +2249,67 @@ pub fn open_local_recording(app: AppHandle, id: String) -> Result<(), String> {
         let _ = dir;
         Err("Local mode is available on macOS and Windows only".into())
     }
+}
+
+#[tauri::command]
+pub fn open_local_recording(app: AppHandle, id: String) -> Result<(), String> {
+    let dir = directory(&app, &id).map_err(|e| e.to_string())?;
+    open_folder_in_file_manager(&dir)
+}
+
+#[tauri::command]
+pub fn open_local_recordings_folder(app: AppHandle) -> Result<(), String> {
+    let dir = root(&app).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    open_folder_in_file_manager(&dir)
+}
+
+fn rewrite_arec_heading(dir: &Path, heading: &str) -> Result<()> {
+    let arec_path = dir.join("recording.arec");
+    let Ok(doc) = std::fs::read_to_string(&arec_path) else {
+        return Ok(());
+    };
+    let mut replaced = false;
+    let mut out = String::with_capacity(doc.len() + heading.len());
+    for line in doc.split_inclusive('\n') {
+        if !replaced && line.starts_with("# ") {
+            out.push_str(&format!("# {heading}\n"));
+            replaced = true;
+        } else {
+            out.push_str(line);
+        }
+    }
+    if replaced {
+        std::fs::write(&arec_path, out)?;
+    }
+    Ok(())
+}
+
+fn rename_recording_in_dir(dir: &Path, title: &str) -> Result<Option<String>> {
+    let normalized = one_line(title);
+    let next_title = (!normalized.is_empty()).then_some(normalized);
+    let mut details = read_agent_details(dir);
+    details.title = next_title.clone();
+    save_agent_details(dir, &details)?;
+    let heading = next_title.as_deref().unwrap_or("Local recording");
+    rewrite_arec_heading(dir, heading)?;
+    Ok(next_title)
+}
+
+#[tauri::command]
+pub fn rename_local_recording(
+    app: AppHandle,
+    id: String,
+    title: String,
+) -> Result<Option<String>, String> {
+    if app.state::<LocalState>().busy.load(Ordering::SeqCst) {
+        return Err("Wait for the current local recording to finish processing".into());
+    }
+    let dir = directory(&app, &id).map_err(|e| e.to_string())?;
+    if !dir.is_dir() {
+        return Err(format!("That recording is no longer on this {DEVICE}"));
+    }
+    rename_recording_in_dir(&dir, &title).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -2906,6 +3054,8 @@ mod tests {
             &dir.join("status.json"),
             &Status {
                 updated_at_ms,
+                created_at_ms: updated_at_ms,
+                title: None,
                 id: id.into(),
                 stage: "ready".into(),
                 message: "Local AREC is ready".into(),
@@ -3031,11 +3181,17 @@ mod tests {
         std::fs::write(pinned.join("keep"), b"keep").unwrap();
 
         let trashed = std::cell::RefCell::new(Vec::new());
-        let rows = scan_local_recordings(root.path(), false, now, &|dir| {
-            trashed.borrow_mut().push(dir.to_path_buf());
-            std::fs::remove_dir_all(dir)?;
-            Ok(())
-        })
+        let rows = scan_local_recordings(
+            root.path(),
+            false,
+            now,
+            Some(DEFAULT_LOCAL_RETENTION_DAYS),
+            &|dir| {
+                trashed.borrow_mut().push(dir.to_path_buf());
+                std::fs::remove_dir_all(dir)?;
+                Ok(())
+            },
+        )
         .unwrap();
 
         assert_eq!(trashed.borrow().as_slice(), &[expired]);
@@ -3071,14 +3227,135 @@ mod tests {
             "66666666-6666-4666-8666-666666666666",
             now - LOCAL_RETENTION_MS - 1,
         );
-        let rows = scan_local_recordings(root.path(), true, now, &|_| {
-            panic!("must not trash while a recording is processing")
-        })
+        let rows = scan_local_recordings(
+            root.path(),
+            true,
+            now,
+            Some(DEFAULT_LOCAL_RETENTION_DAYS),
+            &|_| panic!("must not trash while a recording is processing"),
+        )
         .unwrap();
         // Still listed, still past its expiry: the next idle pass takes it.
         assert_eq!(rows.len(), 1);
         assert!(rows[0].expires_at_ms.is_some_and(|at| at < now));
         assert!(expired.join("recording.mp4").exists());
+    }
+
+    #[test]
+    fn listing_respects_custom_retention_and_never() {
+        let root = tempfile::tempdir().unwrap();
+        let now = 40 * DAY_MS;
+        let eight_days_old = ready_recording(
+            root.path(),
+            "77777777-7777-4777-8777-777777777777",
+            now - 8 * DAY_MS,
+        );
+        let twenty_days_old = ready_recording(
+            root.path(),
+            "88888888-8888-4888-8888-888888888888",
+            now - 20 * DAY_MS,
+        );
+
+        // With Never (None), nothing gets an expiry date and nothing is trashed.
+        let rows_never = scan_local_recordings(root.path(), false, now, None, &|_| {
+            panic!("Never retention must not trash anything")
+        })
+        .unwrap();
+        assert_eq!(rows_never.len(), 2);
+        assert!(rows_never.iter().all(|r| r.expires_at_ms.is_none()));
+
+        // With 30 days, both survive and have 30-day expiry timestamps.
+        let rows_30 = scan_local_recordings(root.path(), false, now, Some(30), &|_| {
+            panic!("30-day retention must not trash 20-day-old recording")
+        })
+        .unwrap();
+        assert_eq!(rows_30.len(), 2);
+        assert_eq!(rows_30[0].expires_at_ms, Some(now - 8 * DAY_MS + 30 * DAY_MS));
+
+        // With 7 days, both 8-day-old and 20-day-old recordings are trashed.
+        let trashed = std::cell::RefCell::new(Vec::new());
+        let rows_7 = scan_local_recordings(root.path(), false, now, Some(7), &|dir| {
+            trashed.borrow_mut().push(dir.to_path_buf());
+            std::fs::remove_dir_all(dir)?;
+            Ok(())
+        })
+        .unwrap();
+        assert!(rows_7.is_empty());
+        assert_eq!(trashed.borrow().len(), 2);
+        assert!(!eight_days_old.exists() && !twenty_days_old.exists());
+    }
+
+    #[test]
+    fn rename_recording_updates_agent_details_and_arec_heading_and_empty_clears() {
+        let dir = tempfile::tempdir().unwrap();
+        save_agent_details(
+            dir.path(),
+            &AgentDetails {
+                title: None,
+                description: Some("Existing description".into()),
+            },
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("recording.arec"),
+            "<!-- arec\nspec_version: 1.4\nprofile: recording\n-->\n\n# Local recording\n\n## Metadata\n",
+        )
+        .unwrap();
+
+        let renamed = rename_recording_in_dir(dir.path(), "  Checkout   flow \n fix ").unwrap();
+        assert_eq!(renamed.as_deref(), Some("Checkout flow fix"));
+        let details = read_agent_details(dir.path());
+        assert_eq!(details.title.as_deref(), Some("Checkout flow fix"));
+        assert_eq!(details.description.as_deref(), Some("Existing description"));
+        let doc = std::fs::read_to_string(dir.path().join("recording.arec")).unwrap();
+        assert!(doc.contains("# Checkout flow fix\n"));
+        assert!(!doc.contains("# Local recording\n"));
+
+        // Empty title clears agent-details title and restores default heading.
+        let cleared = rename_recording_in_dir(dir.path(), "   \t ").unwrap();
+        assert_eq!(cleared, None);
+        let details_after = read_agent_details(dir.path());
+        assert_eq!(details_after.title, None);
+        assert_eq!(details_after.description.as_deref(), Some("Existing description"));
+        let doc_after = std::fs::read_to_string(dir.path().join("recording.arec")).unwrap();
+        assert!(doc_after.contains("# Local recording\n"));
+    }
+
+    #[test]
+    fn write_arec_produces_valid_arec_1_4_recording_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("recording.mp4"), b"mp4").unwrap();
+        std::fs::write(dir.path().join("transcript.json"), b"{}").unwrap();
+        std::fs::write(dir.path().join("metadata.json"), b"{}").unwrap();
+        std::fs::write(dir.path().join("frames.json"), b"[]").unwrap();
+        let metadata = json!({
+            "recording_id": "synthetic-1",
+            "duration_ms": 1500
+        });
+        write_arec(
+            dir.path(),
+            &metadata,
+            &Transcript::default(),
+            &Value::Null,
+            &[],
+            "Complete",
+        )
+        .unwrap();
+        let doc = std::fs::read_to_string(dir.path().join("recording.arec")).unwrap();
+        assert!(doc.starts_with("<!-- arec\nspec_version: 1.4\nprofile: recording\n-->"));
+        assert!(doc.contains("\n# Local recording\n"));
+        for heading in [
+            "## Metadata",
+            "## Evidence boundaries",
+            "## How to use this recording",
+            "## Capture gaps",
+            "## Important moments and screenshots",
+        ] {
+            assert!(doc.contains(heading), "missing {heading}");
+        }
+        assert!(doc.contains("[recording.mp4](recording.mp4)"));
+        assert!(doc.contains("[transcript.json](transcript.json)"));
+        assert!(doc.contains("[metadata.json](metadata.json)"));
     }
 
     #[test]

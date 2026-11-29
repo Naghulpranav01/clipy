@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Home from "../routes/Home";
 import { EDITION, type Edition } from "../lib/edition";
+import { useDesktopT } from "../lib/messages";
 
 /**
  * The local edition's main window. There is no account, so Home opens with no
@@ -31,6 +32,7 @@ export async function binaryEdition(): Promise<Edition | "unknown"> {
 }
 
 export default function LocalEditionGate() {
+  const t = useDesktopT();
   const [check, setCheck] = useState<Check>({ state: "checking" });
 
   useEffect(() => {
@@ -50,21 +52,25 @@ export default function LocalEditionGate() {
     return (
       <main className="popover-shell flex h-full flex-col items-center justify-center gap-3 popover-radius">
         <span className="clipy-boot-spinner" aria-hidden="true" />
-        <span className="text-xs font-medium tracking-wide text-ink-secondary">Loading Clipy…</span>
+        <span className="text-xs font-medium tracking-wide text-ink-secondary">{t("app.loading")}</span>
       </main>
     );
   }
 
   const binaryName =
-    check.binary === "cloud" ? "the official Clipy app" : check.binary === "local" ? "Clipy Local" : "an older Clipy build";
+    check.binary === "cloud"
+      ? t("local.mismatch.cloud")
+      : check.binary === "local"
+        ? t("local.mismatch.local")
+        : t("local.mismatch.older");
   return (
     <main
       role="alert"
       className="popover-shell flex h-full flex-col items-center justify-center gap-3 px-6 text-center popover-radius"
     >
-      <p className="text-[15px] font-semibold text-ink-text">This build of Clipy Local is mismatched</p>
+      <p className="text-[15px] font-semibold text-ink-text">{t("local.mismatch.title")}</p>
       <p className="text-[13px] leading-snug text-ink-secondary">
-        {`Its window was built for Clipy Local, but the app around it is ${binaryName}. Rebuild with pnpm tauri:build (or pnpm tauri:dev) so both halves come from the same edition.`}
+        {t("local.mismatch.body", { binary: binaryName })}
       </p>
     </main>
   );

@@ -2,10 +2,11 @@
 import { z } from "zod";
 import { readFile } from "node:fs/promises";
 import { joinUrl, ProviderError, requestJson, sleep } from "./http.js";
-import { groupWordsIntoSegments, toTimeline } from "../chunking.js";
-import type { AudioInput, EngineOutput } from "./common.js";
+import { groupWordsIntoSegments, toTimeline, wordJoinerForLanguage } from "../chunking.js";
+import { isTransientStatus, type AudioInput, type EngineOutput } from "./common.js";
 
 export const ASSEMBLYAI_BASE_URL = "https://api.assemblyai.com";
+const MAX_POLL_FAILURES = 5;
 
 const Upload = z.object({ upload_url: z.string() });
 const Job = z
@@ -26,7 +27,7 @@ export interface AssemblyAILimits {
 
 export async function transcribeAssemblyAI(
   input: AudioInput,
-  config: { apiKey: string; model?: string; baseUrl?: string },
+  config: { apiKey: string; model?: string; baseUrl?: string; language?: string },
   limits: AssemblyAILimits = {},
 ): Promise<EngineOutput> {
   const provider = "assemblyai";
@@ -47,7 +48,9 @@ export async function transcribeAssemblyAI(
   if (!up.success) throw new ProviderError(provider, 200, "upload answer had no upload_url");
   input.onProgress?.(0.2);
 
-  const body: Record<string, unknown> = { audio_url: up.data.upload_url, language_detection: true };
+  const body: Record<string, unknown> = { audio_url: up.data.upload_url };
+  if (config.language) body.language_code = config.language;
+  else body.language_detection = true;
   if (config.model) body.speech_models = [config.model];
   const created = Job.safeParse(
     await requestJson(
@@ -61,27 +64,43 @@ export async function transcribeAssemblyAI(
 
   const started = Date.now();
   let job = created.data;
+  let pollFailures = 0;
   while (job.status !== "completed") {
     if (job.status === "error") throw new ProviderError(provider, undefined, "the provider reported an error for this audio");
     if (Date.now() - started > timeoutMs) throw new ProviderError(provider, undefined, "timed out waiting for the transcript");
     await sleep(pollMs, input.signal);
-    const next = Job.safeParse(
-      await requestJson(provider, joinUrl(base, `v2/transcript/${encodeURIComponent(job.id)}`), { headers: auth }, input.signal),
-    );
+    let rawNext: unknown;
+    try {
+      rawNext = await requestJson(provider, joinUrl(base, `v2/transcript/${encodeURIComponent(job.id)}`), { headers: auth }, input.signal);
+      pollFailures = 0;
+    } catch (err) {
+      if (err instanceof ProviderError && isTransientStatus(err.status) && ++pollFailures < MAX_POLL_FAILURES) {
+        continue;
+      }
+      throw err;
+    }
+    const next = Job.safeParse(rawNext);
     if (!next.success) throw new ProviderError(provider, 200, "unexpected answer shape");
     job = next.data;
     input.onProgress?.(Math.min(0.95, 0.2 + (Date.now() - started) / Math.max(60_000, input.info.durationSec * 300)));
   }
 
   // Times are milliseconds.
+  const allWords = (job.words ?? []).map((w) => ({ start: w.start / 1000, end: w.end / 1000, text: w.text }));
+  const joiner = wordJoinerForLanguage(job.language_code ?? config.language);
   const segments =
     job.utterances && job.utterances.length > 0
-      ? job.utterances.map((u) => ({ start: u.start / 1000, end: u.end / 1000, text: u.text }))
-      : groupWordsIntoSegments((job.words ?? []).map((w) => ({ start: w.start / 1000, end: w.end / 1000, text: w.text })));
+      ? job.utterances.map((u) => {
+          const uStart = u.start / 1000;
+          const uEnd = u.end / 1000;
+          const segWords = allWords.filter((w) => w.start >= uStart - 0.02 && w.end <= uEnd + 0.02);
+          return segWords.length > 0 ? { start: uStart, end: uEnd, text: u.text, words: segWords } : { start: uStart, end: uEnd, text: u.text };
+        })
+      : groupWordsIntoSegments(allWords, joiner);
   input.onProgress?.(1);
   return {
-    segments: toTimeline(segments),
-    language: job.language_code ?? undefined,
+    segments: toTimeline(segments, input.info.durationSec),
+    language: job.language_code ?? config.language ?? undefined,
     engine: `assemblyai${config.model ? `:${config.model}` : ""}`,
     gaps: [],
   };

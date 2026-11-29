@@ -8,10 +8,12 @@
 //! staged in a temporary folder that is renamed into place only once every
 //! file has verified, so a model folder is either complete or absent.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -155,6 +157,26 @@ static MULTILINGUAL: LocalModel = LocalModel {
 
 const MARKER: &str = ".installed.json";
 
+static ACTIVE_MODELS: LazyLock<Mutex<HashSet<PathBuf>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+struct ActiveModelGuard(PathBuf);
+
+impl Drop for ActiveModelGuard {
+    fn drop(&mut self) {
+        if let Ok(mut set) = ACTIVE_MODELS.lock() {
+            set.remove(&self.0);
+        }
+    }
+}
+
+fn acquire_active_model(dir: &Path) -> ActiveModelGuard {
+    if let Ok(mut set) = ACTIVE_MODELS.lock() {
+        set.insert(dir.to_path_buf());
+    }
+    ActiveModelGuard(dir.to_path_buf())
+}
+
 /// Platform cache folder for models, the same one the CLI uses:
 /// `~/.cache/clipy-local/models` on Linux (or `$XDG_CACHE_HOME`),
 /// `~/Library/Caches/clipy-local/models` on macOS,
@@ -223,6 +245,27 @@ fn spec_status(spec: &LocalModel, root: Option<&Path>) -> ModelStatus {
     }
 }
 
+/// Delete a downloaded model folder under `root` (the default model dir when
+/// `None`). Safe to call when the folder does not exist. Refuses while the
+/// model is downloading or in use.
+pub fn remove_model(model: LocalModelId, root: Option<&Path>) -> Result<()> {
+    let dir = model_status(model, root).dir;
+    if ACTIVE_MODELS
+        .lock()
+        .map(|set| set.contains(&dir))
+        .unwrap_or(false)
+    {
+        return Err(SttError::InvalidInput(
+            "Cannot remove the model while it is downloading or in use.".into(),
+        ));
+    }
+    match fs::remove_dir_all(&dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// Download, verify and install a model under `root` (the default model dir
 /// when `None`). Returns its folder. Safe to call again: an installed model is
 /// returned as is. `progress` receives 0..=1.
@@ -242,6 +285,7 @@ pub(crate) fn download_spec(
     cancel: &CancelToken,
 ) -> Result<PathBuf> {
     let status = spec_status(spec, root);
+    let _active = acquire_active_model(&status.dir);
     if status.installed {
         progress(1.0);
         return Ok(status.dir);
@@ -946,5 +990,32 @@ mod tests {
         assert!(model_status(LocalModelId::EnglishFast, Some(root.path())).installed);
         fs::remove_file(dir.join("tokens.txt")).unwrap();
         assert!(!model_status(LocalModelId::EnglishFast, Some(root.path())).installed);
+    }
+
+    #[test]
+    fn remove_model_deletes_installed_folder_and_is_idempotent() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("english-fast");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("model.int8.onnx"), b"x").unwrap();
+        fs::write(dir.join("tokens.txt"), b"x").unwrap();
+        fs::write(
+            dir.join(MARKER),
+            br#"{"model":"english-fast","version":"parakeet-tdt-ctc-110m-en-int8-1"}"#,
+        )
+        .unwrap();
+        assert!(model_status(LocalModelId::EnglishFast, Some(root.path())).installed);
+
+        remove_model(LocalModelId::EnglishFast, Some(root.path())).unwrap();
+        assert!(!dir.exists());
+        assert!(!model_status(LocalModelId::EnglishFast, Some(root.path())).installed);
+
+        // Removing an already-absent model succeeds cleanly.
+        remove_model(LocalModelId::EnglishFast, Some(root.path())).unwrap();
+
+        // Removing while active/downloading is refused.
+        let _guard = acquire_active_model(&dir);
+        let err = remove_model(LocalModelId::EnglishFast, Some(root.path())).unwrap_err();
+        assert!(err.to_string().contains("downloading or in use"), "{err}");
     }
 }

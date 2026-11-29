@@ -13,7 +13,10 @@ repository. It is built with Tauri 2 (Rust) and a Vite + React window.
 Clipy Local is not the Clipy app. The full Clipy app, with share links anyone
 can watch, AI with no keys to manage, search across all your recordings and
 team workspaces, is a separate download at
-[clipy.online/download](https://clipy.online/download). The two can be
+[clipy.online/download](https://clipy.online/download) (also available on
+[iPhone & iPad](https://apps.apple.com/app/clipy-screen-recorder/id6836756677),
+[Android](https://play.google.com/store/apps/details?id=online.clipy.android),
+and [clipy.online](https://clipy.online)). The two can be
 installed side by side.
 
 ## Build it
@@ -21,7 +24,9 @@ installed side by side.
 You need Rust 1.88 or newer, Node.js 20.19 or newer and pnpm. On macOS, Xcode or
 the Command Line Tools (macOS 12.3 or newer to run the app). On Windows,
 Visual Studio Build Tools with the C++ workload, and FFmpeg 7 shared
-libraries (see below).
+libraries (see below). On Linux (Ubuntu 24.04 for `cargo check --locked`),
+install Tauri and FFmpeg development packages:
+`libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libclang-dev pkg-config`.
 
 ```bash
 cd desktop
@@ -97,7 +102,7 @@ Everything, unless you choose otherwise in Settings:
 | Choice | What leaves your machine |
 |---|---|
 | No model provider, on-device transcription | Nothing. |
-| A model provider for spoken moments (OpenRouter, OpenAI, Gemini, Groq or a custom URL) | The transcript text, the labels of what you clicked and a bounded sample of pointer and key events go to that provider. Video and screenshots do not. With OpenRouter, requests also name the app (`HTTP-Referer: https://clipy.online`, `X-Title: Clipy`). |
+| A model provider for spoken moments (OpenRouter, OpenAI, Gemini, Groq, DeepSeek or a custom URL) | The transcript text, the labels of what you clicked and a bounded sample of pointer and key events go to that provider. Video and screenshots do not. With OpenRouter, requests also name the app (`HTTP-Referer: https://clipy.online`, `X-Title: Clipy`). |
 | Ollama or LM Studio | Nothing: the model runs on your machine. |
 | A transcription key (OpenAI, Groq, Deepgram, AssemblyAI, ElevenLabs or Gemini) | The audio goes to that provider. |
 

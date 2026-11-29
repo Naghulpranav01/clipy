@@ -508,7 +508,12 @@ fn parse_click_elements(elements: &[ClickElement]) -> Vec<Label> {
             let label = e
                 .label
                 .as_deref()
-                .map(|l| js::slice_utf16(js::trim(&js::collapse_spaces(l)), 80))
+                .map(|l| {
+                    js::trim(&js::collapse_spaces(l))
+                        .chars()
+                        .take(80)
+                        .collect::<String>()
+                })
                 .filter(|l| !l.is_empty());
             Label {
                 time_ms: e.time_ms,
@@ -521,7 +526,13 @@ fn parse_click_elements(elements: &[ClickElement]) -> Vec<Label> {
 fn click_label_at(elements: &[Label], t_ms: f64) -> Option<String> {
     elements
         .iter()
-        .find(|e| (e.time_ms - t_ms).abs() <= 50.0 && e.label.is_some())
+        .filter(|e| (e.time_ms - t_ms).abs() <= 50.0 && e.label.is_some())
+        .min_by(|a, b| {
+            (a.time_ms - t_ms)
+                .abs()
+                .partial_cmp(&(b.time_ms - t_ms).abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
         .and_then(|e| e.label.clone())
 }
 
@@ -815,4 +826,132 @@ fn key_bursts(events: &[&InteractionEvent]) -> Vec<Json> {
                 .with("eventCount", Json::Num(n as f64))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::{ClickElement, InteractionEvent};
+
+    fn ev(
+        kind: &str,
+        time_ms: f64,
+        x: Option<f64>,
+        y: Option<f64>,
+        key_code: Option<f64>,
+    ) -> InteractionEvent {
+        InteractionEvent {
+            kind: kind.to_string(),
+            time_ms,
+            x,
+            y,
+            button: if kind == "down" || kind == "up" {
+                Some(1.0)
+            } else {
+                None
+            },
+            key_code,
+            delta_x: None,
+            delta_y: None,
+            active: if kind == "annotation" {
+                Some(true)
+            } else {
+                None
+            },
+        }
+    }
+
+    #[test]
+    fn gesture_detection_and_cursor_lookup_edge_cases() {
+        let held = [
+            ev("key_down", 100.0, None, None, Some(59.0)),
+            ev("key_up", 600.0, None, None, Some(59.0)),
+        ];
+        let refs_held: Vec<&InteractionEvent> = held.iter().collect();
+        let spans = detect_flare_spans(&refs_held, KeycodeDialect::Mac);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].start_ms, 220.0);
+        assert_eq!(spans[0].end_ms, 600.0);
+
+        let short_tap = [
+            ev("key_down", 100.0, None, None, Some(59.0)),
+            ev("key_up", 200.0, None, None, Some(59.0)),
+        ];
+        let refs_short: Vec<&InteractionEvent> = short_tap.iter().collect();
+        assert!(detect_flare_spans(&refs_short, KeycodeDialect::Mac).is_empty());
+
+        let chord = [
+            ev("key_down", 100.0, None, None, Some(59.0)),
+            ev("key_down", 150.0, None, None, Some(40.0)),
+            ev("key_up", 200.0, None, None, Some(40.0)),
+            ev("key_up", 700.0, None, None, Some(59.0)),
+        ];
+        let refs_chord: Vec<&InteractionEvent> = chord.iter().collect();
+        assert!(detect_flare_spans(&refs_chord, KeycodeDialect::Mac).is_empty());
+
+        let ann = [ev("annotation", 1000.0, None, None, None)];
+        let refs_ann: Vec<&InteractionEvent> = ann.iter().collect();
+        let ann_spans = detect_annotation_spans(&refs_ann, 5000.0);
+        assert_eq!(ann_spans.len(), 1);
+        assert_eq!(ann_spans[0].start_ms, 1000.0);
+        assert_eq!(ann_spans[0].end_ms, 5000.0);
+
+        let pen = [
+            ev("down", 1100.0, Some(20.0), Some(20.0), None),
+            ev("move", 1250.0, Some(60.0), Some(60.0), None),
+            ev("move", 1400.0, Some(120.0), Some(120.0), None),
+            ev("up", 1550.0, Some(180.0), Some(180.0), None),
+        ];
+        let refs_pen: Vec<&InteractionEvent> = pen.iter().collect();
+        let geom = Geometry {
+            rect: Some(Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 200.0,
+                height: 200.0,
+            }),
+            timeline: &[],
+            frame_width: None,
+            frame_height: None,
+        };
+        let strokes = detect_pen_strokes(&refs_pen, &ann_spans, &[], |x, y, t| {
+            geom.normalize(x, y, t)
+        });
+        assert_eq!(strokes.len(), 1);
+
+        let moves = [
+            Point {
+                t_ms: 100.0,
+                x: 10.0,
+                y: 20.0,
+            },
+            Point {
+                t_ms: 200.0,
+                x: 30.0,
+                y: 40.0,
+            },
+        ];
+        assert!(cursor_position_before(&moves, 50.0).is_none());
+        assert_eq!(cursor_position_before(&moves, 150.0), Some((10.0, 20.0)));
+        assert_eq!(cursor_position_at(&moves, 140.0, 50.0), Some((10.0, 20.0)));
+        assert_eq!(cursor_position_at(&moves, 140.0, 10.0), None);
+    }
+
+    #[test]
+    fn click_label_at_prefers_closest_timestamp() {
+        let elements = parse_click_elements(&[
+            ClickElement {
+                time_ms: 1000.0,
+                role: Some("button".into()),
+                label: Some("Save".into()),
+            },
+            ClickElement {
+                time_ms: 1040.0,
+                role: Some("button".into()),
+                label: Some("Cancel".into()),
+            },
+        ]);
+        assert_eq!(click_label_at(&elements, 1000.0).as_deref(), Some("Save"));
+        assert_eq!(click_label_at(&elements, 1040.0).as_deref(), Some("Cancel"));
+    }
 }

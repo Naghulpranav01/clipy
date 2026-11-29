@@ -1,0 +1,6 @@
+{
+  "name": "clipy-watch",
+  "version": "1.0.0",
+  "description": "Watch a YouTube video, a Loom link, or a local video file and answer questions about it with timestamps using the Clipy CLI.",
+  "contextFileName": "GEMINI.md"
+}

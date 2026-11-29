@@ -323,4 +323,58 @@ describe("a malformed file", () => {
     expect(errorOf(() => saveConfig({ transcription: { kind: "none" } }, env)).message).toMatch(/not valid JSON/);
     expect(readFileSync(file, "utf8")).toBe("{ broken");
   });
+
+  it("refuses CLIPY_TRANSCRIBE_BASE_URL when saved kind is deepgram or local (#17)", () => {
+    writeConfig({ transcription: { kind: "deepgram", apiKey: "secret-dg", model: "nova-3" } });
+    const err = errorOf(() => loadConfig({ ...env, CLIPY_TRANSCRIBE_BASE_URL: "http://localhost:8000/v1" }));
+    expect(err.message).toContain("deepgram");
+    expect(err.message).not.toContain("secret-dg");
+  });
+
+  it("reports a clear error for a config saved by a newer Clipy Local and refuses overwrite (#193)", () => {
+    writeConfig({ version: 2, transcription: { kind: "local" } });
+    const err = errorOf(() => loadConfig(env));
+    expect(err.message).toContain(file);
+    expect(err.message).toMatch(/newer version/i);
+    const saveErr = errorOf(() => saveConfig({ transcription: { kind: "none" } }, env));
+    expect(saveErr.message).toMatch(/newer version/i);
+    expect(JSON.parse(readFileSync(file, "utf8")).version).toBe(2);
+  });
+
+  it("supports the deepseek model preset (#77)", () => {
+    const cfg = loadConfig({ ...env, CLIPY_MODEL_PROVIDER: "deepseek", CLIPY_MODEL_API_KEY: "ds-key" });
+    expect(cfg.modelPreset).toBe("deepseek");
+    expect(cfg.model).toEqual({
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      apiKey: "ds-key",
+    });
+  });
+
+  it("keeps config.schema.json in sync with storedConfigSchema and accepts $schema (#31)", async () => {
+    const { z } = await import("zod");
+    const { storedConfigSchema } = await import("../src/schema.js");
+    const generated = z.toJSONSchema(storedConfigSchema, { target: "draft-2020-12" });
+    const checkedIn = JSON.parse(readFileSync(new URL("../config.schema.json", import.meta.url), "utf8"));
+    expect(checkedIn).toEqual(generated);
+
+    const example = {
+      $schema: "./config.schema.json",
+      version: 1,
+      model: { preset: "openrouter", apiKey: "sk-or-..." },
+      transcription: { kind: "local", model: "english-fast" },
+    };
+    expect(storedConfigSchema.safeParse(example).success).toBe(true);
+  });
+
+  it("supports transcription.language and CLIPY_TRANSCRIBE_LANGUAGE (#81)", () => {
+    writeConfig({ transcription: { kind: "deepgram", apiKey: "k", language: "JA" } });
+    expect(loadConfig(env).transcription).toEqual({ kind: "deepgram", apiKey: "k", language: "ja" });
+    expect(loadConfig({ ...env, CLIPY_TRANSCRIBE_LANGUAGE: "ES" }).transcription).toEqual({
+      kind: "deepgram",
+      apiKey: "k",
+      language: "es",
+    });
+    expect(errorOf(() => loadConfig({ ...env, CLIPY_TRANSCRIBE_LANGUAGE: "english" })).message).toMatch(/ISO 639-1/i);
+  });
 });

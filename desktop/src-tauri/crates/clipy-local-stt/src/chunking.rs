@@ -183,8 +183,14 @@ pub fn merge_pieces(pieces: &[PieceResult]) -> Vec<Segment> {
     let mut kept: Vec<(f64, f64, String)> = Vec::new();
     for PieceResult { plan, segments } in pieces {
         for s in segments {
-            let start = s.start + plan.extract_start_sec;
-            let end = s.end.max(s.start) + plan.extract_start_sec;
+            let raw_end = s.end.max(s.start);
+            if s.start > plan.extract_dur_sec || raw_end < 0.0 {
+                continue;
+            }
+            let clamped_start = s.start.max(0.0);
+            let clamped_end = raw_end.min(plan.extract_dur_sec).max(clamped_start);
+            let start = clamped_start + plan.extract_start_sec;
+            let end = clamped_end + plan.extract_start_sec;
             let centre = (start + end) / 2.0;
             if centre < plan.keep_start_sec || centre >= plan.keep_end_sec {
                 continue;
@@ -303,11 +309,16 @@ pub fn tokens_in_core(
 
 /// Segments that are already on the recording's timeline (seconds) as sorted, non-overlapping ms segments.
 pub fn to_timeline(segments: Vec<RelativeSegment>) -> Vec<Segment> {
+    to_timeline_bounded(segments, f64::INFINITY)
+}
+
+/// Like [`to_timeline`], clamping to `[0, total_sec]` and dropping segments wholly outside.
+pub fn to_timeline_bounded(segments: Vec<RelativeSegment>, total_sec: f64) -> Vec<Segment> {
     merge_pieces(&[PieceResult {
         plan: ChunkPlan {
             index: 0,
             extract_start_sec: 0.0,
-            extract_dur_sec: f64::INFINITY,
+            extract_dur_sec: total_sec,
             keep_start_sec: f64::NEG_INFINITY,
             keep_end_sec: f64::INFINITY,
             hard_cut: false,
@@ -627,5 +638,33 @@ mod tests {
         let g = group_words_into_segments(&words, " ");
         let texts: Vec<_> = g.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(texts, vec!["This is fine.", "Then,", "later"]);
+    }
+
+    #[test]
+    fn to_timeline_bounded_clamps_and_drops_outside_segments() {
+        let segs = to_timeline_bounded(
+            vec![
+                RelativeSegment {
+                    start: 1.0,
+                    end: 99.0,
+                    text: "long tail".into(),
+                },
+                RelativeSegment {
+                    start: 30.0,
+                    end: 30.0,
+                    text: "Thank you.".into(),
+                },
+                RelativeSegment {
+                    start: -2.0,
+                    end: -1.0,
+                    text: "Before".into(),
+                },
+            ],
+            4.0,
+        );
+        assert_eq!(segs.len(), 1);
+        assert_eq!(segs[0].start_ms, 1000);
+        assert_eq!(segs[0].end_ms, 4000);
+        assert_eq!(segs[0].text, "long tail");
     }
 }

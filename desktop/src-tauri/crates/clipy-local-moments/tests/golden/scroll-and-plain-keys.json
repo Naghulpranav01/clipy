@@ -1,0 +1,402 @@
+{
+  "name": "scroll-and-plain-keys",
+  "description": "Heavy scrolling, right-click context action, and plain key presses without Control.",
+  "input": {
+    "schemaVersion": 2,
+    "durationMs": 7000,
+    "transcript": [],
+    "interactions": [
+      {
+        "kind": "scroll",
+        "time_ms": 1000,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1050,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1100,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1150,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1200,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1250,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1300,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1350,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1400,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1450,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1500,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1550,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1600,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1650,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1700,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1750,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1800,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1850,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1900,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 1950,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2000,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2050,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2100,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2150,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2200,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2250,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2300,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2350,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2400,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2450,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2500,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2550,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2600,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2650,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2700,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2750,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2800,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2850,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2900,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 2950,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "scroll",
+        "time_ms": 3000,
+        "x": 500,
+        "y": 300,
+        "delta_x": 0,
+        "delta_y": -12
+      },
+      {
+        "kind": "down",
+        "time_ms": 4000,
+        "x": 600,
+        "y": 400,
+        "button": 2
+      },
+      {
+        "kind": "up",
+        "time_ms": 4080,
+        "x": 600,
+        "y": 400,
+        "button": 2
+      },
+      {
+        "kind": "key_down",
+        "time_ms": 5000,
+        "key_code": 40
+      },
+      {
+        "kind": "key_up",
+        "time_ms": 5080,
+        "key_code": 40
+      },
+      {
+        "kind": "key_down",
+        "time_ms": 5200,
+        "key_code": 41
+      },
+      {
+        "kind": "key_up",
+        "time_ms": 5280,
+        "key_code": 41
+      }
+    ],
+    "clickElements": [
+      {
+        "time_ms": 4000,
+        "role": "AXMenuItem",
+        "label": "Context Menu"
+      }
+    ],
+    "interactionSelection": "bounded sample; full stream retained locally",
+    "capture": {
+      "x": 0,
+      "y": 0,
+      "width": 1440,
+      "height": 900,
+      "output_width": 1440,
+      "output_height": 900
+    }
+  },
+  "rules": {
+    "planner": "rules",
+    "moments": [
+      {
+        "timestamp_ms": 4000,
+        "frame_at_ms": 4000,
+        "reason": "Clicks 'Context Menu' (no narration at this moment)",
+        "source": "click",
+        "x": 0.4167,
+        "y": 0.4444
+      }
+    ]
+  }
+}

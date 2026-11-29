@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-shell";
 import { useTranslations } from "use-intl";
 import {
@@ -8,6 +9,7 @@ import {
   getRecorderShortcuts,
   setClipboardHistoryEnabled,
   setLaunchAtLogin,
+  setLocalRetentionDays,
   type AudioDeviceDto,
   type AudioOptionsDto,
   type CameraLookDto,
@@ -102,8 +104,17 @@ export interface SettingsSheetProps {
  * app; the sheet is the reorganisation, plus the shortcut editor and the
  * local-recordings home.
  */
-/** Same as RETENTION_DAYS in LocalModePanel: how long unkept local recordings stay. */
-const LOCAL_RETENTION_DAYS = 14;
+type RetentionChoice = "7" | "14" | "30" | "never";
+
+function toRetentionChoice(days: number | null): RetentionChoice {
+  if (days == null) return "never";
+  if (days === 7 || days === 14 || days === 30) return String(days) as RetentionChoice;
+  return "14";
+}
+
+function fromRetentionChoice(choice: RetentionChoice): number | null {
+  return choice === "never" ? null : Number(choice);
+}
 
 export function SettingsSheet(p: SettingsSheetProps) {
   const t = useTranslations("desktop.settings");
@@ -114,6 +125,7 @@ export function SettingsSheet(p: SettingsSheetProps) {
   const [saving, setSaving] = useState<string | null>(null);
   const [clipboardHistory, setClipboardHistory] = useState<boolean | null>(null);
   const [clipboardError, setClipboardError] = useState<string | null>(null);
+  const [retentionDays, setRetentionDays] = useState<number | null>(14);
 
   // The subtitle names the key that actually opens the picker right now.
   const [clipboardKey, setClipboardKey] = useState<RecorderShortcutDto | null>(null);
@@ -128,6 +140,9 @@ export function SettingsSheet(p: SettingsSheetProps) {
 
   useEffect(() => {
     getClipboardHistoryEnabled().then(setClipboardHistory).catch((err) => setClipboardError(String(err)));
+    invoke<{ retentionDays: number | null }>("list_local_recordings")
+      .then((listing) => setRetentionDays(listing.retentionDays))
+      .catch(() => {});
     refreshClipboardKey();
   }, [refreshClipboardKey]);
 
@@ -508,12 +523,35 @@ export function SettingsSheet(p: SettingsSheetProps) {
                 <Icon name="info" size={18} />
               </span>
               <p className="text-[12px] leading-snug text-ink-secondary">
-                {LOCAL_EDITION
-                  ? `Local recordings and their AREC context stay in Clipy's folder on this ${deviceName} and clear after ${LOCAL_RETENTION_DAYS} days unless kept.`
-                  : t("localInfo", { device: deviceName, days: LOCAL_RETENTION_DAYS })}
+                {retentionDays == null
+                  ? t("localInfoNever", { device: deviceName })
+                  : t(LOCAL_EDITION ? "localInfoLocal" : "localInfo", { device: deviceName, days: retentionDays })}
                 {!LOCAL_EDITION && isWindows && ` ${t("localInfoWindows")}`}
               </p>
             </div>
+            <SettingRow
+              title={t("localRetention.title")}
+              subtitle={t("localRetention.subtitle")}
+              trailing={
+                <InlineSelect<RetentionChoice>
+                  ariaLabel={t("localRetention.title")}
+                  value={toRetentionChoice(retentionDays)}
+                  onChange={(next) => {
+                    const days = fromRetentionChoice(next);
+                    void guarded("retention", async () => {
+                      const saved = await setLocalRetentionDays(days);
+                      setRetentionDays(saved);
+                    });
+                  }}
+                  items={[
+                    { value: "7", label: t("localRetention.days", { days: 7 }) },
+                    { value: "14", label: t("localRetention.days", { days: 14 }) },
+                    { value: "30", label: t("localRetention.days", { days: 30 }) },
+                    { value: "never", label: t("localRetention.never") },
+                  ]}
+                />
+              }
+            />
             <SettingRow
               title={t("openArec.title")}
               subtitle={t("openArec.subtitle")}

@@ -2764,8 +2764,8 @@ export default function Home({ user, onCloud, initialLocal = false }: Props) {
         <button
           type="button"
           onClick={() => void open(CLIPY_HOME_URL).catch((err) => setError(String(err)))}
-          title={LOCAL_EDITION ? "Open the Clipy Local project" : t("home.openSite")}
-          aria-label={LOCAL_EDITION ? "Open the Clipy Local project" : t("home.openSite")}
+          title={t(LOCAL_EDITION ? "home.openLocalProject" : "home.openSite")}
+          aria-label={t(LOCAL_EDITION ? "home.openLocalProject" : "home.openSite")}
           className="flex h-9 items-center justify-center rounded-xl px-1 text-ink-text transition-transform hover:scale-105"
         >
           <ClipyWordmark size={18} />

@@ -382,4 +382,131 @@ describe("long typing sessions", () => {
     expect(bounded.some((e) => e.kind === "key_down" && e.key_code === 40)).toBe(true);
     expect(bounded.some((e) => e.kind === "key_up" && e.key_code === 40)).toBe(true);
   });
+
+  it("does not split a later key pair after an auto-repeated Control chord (#392)", () => {
+    const CONTROL = 59;
+    const K = 40;
+    const events = [
+      { kind: "key_down", time_ms: 0, key_code: CONTROL },
+      { kind: "key_down", time_ms: 1, key_code: K },
+      { kind: "key_down", time_ms: 2, key_code: K },
+      { kind: "key_up", time_ms: 3, key_code: K },
+      { kind: "key_up", time_ms: 4, key_code: CONTROL },
+      { kind: "key_down", time_ms: 5, key_code: K },
+      { kind: "key_up", time_ms: 6, key_code: K },
+    ];
+    for (const limit of [5, 6, 7]) {
+      const out = boundInteractions(events, limit);
+      expect(out.includes(events[5])).toBe(out.includes(events[6]));
+    }
+  });
+
+  it("preserves boundInteractions invariants across seeded random event streams (#20)", () => {
+    let seed = 0x51a7b3c9;
+    const next = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    for (let trial = 0; trial < 200; trial++) {
+      const len = 10 + Math.floor(next() * 120);
+      const limit = 1 + Math.floor(next() * 90);
+      const events: Array<{ kind: string; time_ms: number; key_code?: number; button?: number }> = [];
+      let t = 0;
+      for (let i = 0; i < len; i++) {
+        t += 1 + Math.floor(next() * 20);
+        const r = next();
+        if (r < 0.08) events.push({ kind: "annotation", time_ms: t });
+        else if (r < 0.16) events.push({ kind: "key_down", time_ms: t, key_code: 59 });
+        else if (r < 0.24) events.push({ kind: "key_up", time_ms: t, key_code: 59 });
+        else if (r < 0.34) events.push({ kind: "key_down", time_ms: t, key_code: 40 });
+        else if (r < 0.44) events.push({ kind: "key_up", time_ms: t, key_code: 40 });
+        else if (r < 0.55) events.push({ kind: "down", time_ms: t, button: 1 });
+        else if (r < 0.65) events.push({ kind: "up", time_ms: t, button: 1 });
+        else if (r < 0.8) events.push({ kind: "scroll", time_ms: t });
+        else events.push({ kind: "move", time_ms: t });
+      }
+      const out = boundInteractions(events, limit);
+      expect(out.length).toBeLessThanOrEqual(limit);
+      if (events.length <= limit) {
+        expect(out).toBe(events);
+      } else {
+        let pos = -1;
+        for (const item of out) {
+          const idx = events.indexOf(item, pos + 1);
+          expect(idx).toBeGreaterThan(pos);
+          pos = idx;
+        }
+        const priority = events.filter(
+          (e) => e.kind === "annotation" || ((e.kind === "key_down" || e.kind === "key_up") && e.key_code === 59),
+        );
+        const edges = events.filter(
+          (e) =>
+            e.kind === "annotation" ||
+            e.kind === "key_down" ||
+            e.kind === "key_up" ||
+            e.kind === "down" ||
+            e.kind === "up",
+        );
+        if (edges.length <= limit) {
+          for (const edge of edges) expect(out).toContain(edge);
+        } else if (priority.length === edges.length && priority.length <= limit) {
+          for (const p of priority) expect(out).toContain(p);
+        }
+      }
+    }
+  });
+});
+
+describe("regression fixes for moment planning", () => {
+  it("does not let off-window clicks exhaust the standalone click budget (#341)", async () => {
+    const click = (time_ms: number, x: number) => ({ kind: "down" as const, time_ms, x, y: 40, button: 1 });
+    const visible = click(18000, 40);
+    const outside = Array.from({ length: 8 }, (_, i) => click((i + 1) * 2000, 800));
+    const { plan } = await planMoments({
+      schemaVersion: 2,
+      durationMs: 21000,
+      transcript: [],
+      clickElements: [],
+      interactionSelection: "bounded sample; full stream retained locally",
+      capture: { x: 0, y: 0, width: 200, height: 200 },
+      interactions: [...outside, visible],
+    });
+    expect("moments" in plan && plan.moments.map((m) => m.frame_at_ms)).toEqual([18000]);
+  });
+
+  it("matches exact clickElements timestamps over earlier nearby labels (#353)", async () => {
+    const down = (time_ms: number, x: number) => ({ kind: "down" as const, time_ms, x, y: 20, button: 1 });
+    const labels = [
+      { time_ms: 1000, role: "button", label: "Save" },
+      { time_ms: 1040, role: "button", label: "Cancel" },
+    ];
+    for (const clickElements of [labels, [...labels].reverse()]) {
+      const { plan } = await planMoments({
+        schemaVersion: 2,
+        durationMs: 2000,
+        transcript: [],
+        interactions: [down(1000, 20), down(1040, 120)],
+        capture: { x: 0, y: 0, width: 200, height: 200 },
+        clickElements,
+        interactionSelection: "bounded sample; full stream retained locally",
+      });
+      const reasons = "moments" in plan ? plan.moments.map((m) => m.reason) : [];
+      expect(reasons).toEqual([
+        "Clicks 'Save' (no narration at this moment)",
+        "Clicks 'Cancel' (no narration at this moment)",
+      ]);
+    }
+  });
+
+  it("rejects model answers that copy the prompt's example reason (#411)", async () => {
+    const { baseUrl } = await fakeProvider({
+      moments: [{ timestamp_ms: 1200, reason: "short reason grounded in the transcript" }],
+    });
+    const res = await planMoments(payload(), {
+      provider: { baseUrl, model: "local" },
+      onModelFailure: "rules",
+    });
+    expect(res.planner).toBe("rules");
+    expect(res.modelFallback).toBe("invalid_output");
+  });
 });

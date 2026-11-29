@@ -158,6 +158,7 @@ export interface RelativeSegment {
   start: number;
   end: number;
   text: string;
+  words?: TimedWord[];
 }
 
 export interface PieceResult {
@@ -171,15 +172,20 @@ export interface PieceResult {
  * transcribed twice), then sort and nudge so segments never overlap.
  */
 export function mergePieces(pieces: PieceResult[]): TranscriptSegment[] {
-  const kept: Array<{ start: number; end: number; text: string }> = [];
+  const kept: Array<{ start: number; end: number; text: string; words?: TimedWord[]; extractStartSec: number }> = [];
   for (const { plan, segments } of pieces) {
     for (const s of segments) {
-      const start = s.start + plan.extractStartSec;
-      const end = Math.max(s.end, s.start) + plan.extractStartSec;
+      const rawEnd = Math.max(s.end, s.start);
+      // Drop segments whose raw times lie wholly outside this piece's audio (#403).
+      if (s.start > plan.extractDurSec || rawEnd < 0) continue;
+      const clampedStart = Math.max(0, s.start);
+      const clampedEnd = Math.min(plan.extractDurSec, rawEnd);
+      const start = clampedStart + plan.extractStartSec;
+      const end = Math.max(clampedEnd, clampedStart) + plan.extractStartSec;
       const centre = (start + end) / 2;
       if (centre < plan.keepStartSec || centre >= plan.keepEndSec) continue;
       const text = s.text.trim();
-      if (text) kept.push({ start, end, text });
+      if (text) kept.push({ start, end, text, words: s.words, extractStartSec: plan.extractStartSec });
     }
   }
   kept.sort((a, b) => a.start - b.start || a.end - b.end);
@@ -189,7 +195,14 @@ export function mergePieces(pieces: PieceResult[]): TranscriptSegment[] {
     let startMs = Math.round(s.start * 1000);
     if (prev && startMs < prev.endMs) startMs = prev.endMs;
     const endMs = Math.max(Math.round(s.end * 1000), startMs);
-    out.push({ startMs, endMs, text: s.text });
+    const words = s.words
+      ?.map((w) => {
+        const wStartMs = Math.max(startMs, Math.min(endMs, Math.round((w.start + s.extractStartSec) * 1000)));
+        const wEndMs = Math.max(wStartMs, Math.min(endMs, Math.round((w.end + s.extractStartSec) * 1000)));
+        return { text: w.text, startMs: wStartMs, endMs: wEndMs };
+      })
+      .filter((w) => w.text.length > 0);
+    out.push(words && words.length > 0 ? { startMs, endMs, text: s.text, words } : { startMs, endMs, text: s.text });
   }
   return out;
 }
@@ -258,9 +271,9 @@ export function tokensInCore(plan: ChunkPlan, tokens: string[], timestamps: numb
 }
 
 /** Segments that are already on the recording's timeline (seconds) as sorted, non-overlapping ms segments. */
-export function toTimeline(segments: RelativeSegment[]): TranscriptSegment[] {
+export function toTimeline(segments: RelativeSegment[], totalSec = Infinity): TranscriptSegment[] {
   return mergePieces([
-    { plan: { index: 0, extractStartSec: 0, extractDurSec: Infinity, keepStartSec: -Infinity, keepEndSec: Infinity, hardCut: false }, segments },
+    { plan: { index: 0, extractStartSec: 0, extractDurSec: totalSec, keepStartSec: -Infinity, keepEndSec: Infinity, hardCut: false }, segments },
   ]);
 }
 
@@ -269,6 +282,14 @@ export interface TimedWord {
   start: number;
   end: number;
   text: string;
+}
+
+const NO_SPACE_LANGUAGES = new Set(["ja", "zh", "yue", "th", "lo", "km", "my", "bo"]);
+
+export function wordJoinerForLanguage(language?: string): string {
+  if (!language) return " ";
+  const base = language.trim().toLowerCase().split(/[-_]/)[0];
+  return NO_SPACE_LANGUAGES.has(base) ? "" : " ";
 }
 
 const SENTENCE_END = /[.!?。！？]["')\]]*$/;
@@ -288,7 +309,14 @@ export function groupWordsIntoSegments(words: TimedWord[], joiner = " "): Relati
       .join(joiner)
       .replace(/\s+([,.!?;:])/g, "$1")
       .trim();
-    if (text) segs.push({ start: cur[0].start, end: Math.max(cur[cur.length - 1].end, cur[0].start), text });
+    if (text) {
+      segs.push({
+        start: cur[0].start,
+        end: Math.max(cur[cur.length - 1].end, cur[0].start),
+        text,
+        words: cur.map((w) => ({ start: w.start, end: w.end, text: w.text.trim() })),
+      });
+    }
     cur = [];
   };
   for (const w of words) {

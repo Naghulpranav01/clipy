@@ -421,7 +421,7 @@ export function fuseMoments(input: FuseInput): FusedMoment[] {
     }
     const clickBudget = budgetFor(MAX_STANDALONE_CLICKS);
     const standaloneClicks = clicks
-        .filter((click) => !usedClicks.has(click.tMs))
+        .filter((click) => !usedClicks.has(click.tMs) && normalizeAt(click.x, click.y, click.tMs) !== null)
         .sort((a, b) => b.count - a.count || a.tMs - b.tMs)
         .slice(0, clickBudget);
     for (const click of standaloneClicks) {

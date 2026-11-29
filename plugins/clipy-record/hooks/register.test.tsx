@@ -770,6 +770,20 @@ test('status checks that keep failing show an error but keep Stop and Cancel, an
   await ui.unmount()
 })
 
+test('status timeout followed by one dead reply does not abort the session (#357)', async ($, on) => {
+  const cli: Cli = { version: '0.20.0' }
+  const { calls, clock } = host(on, cli)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'record' })
+  cli.status = 'fail'
+  await clock.advance(3_000)
+  cli.status = 'dead'
+  await clock.advance(3_000)
+  expect(await ui.find({ key: 'stop' })).toBeDefined()
+  expect(calls.some(c => c.join(' ').includes('session abort'))).toBe(false)
+  await ui.unmount()
+})
+
 test('a prompt Claude Code refuses leaves the path in the band instead of losing it', async ($, on) => {
   host(on, { version: '0.20.0', submitDeny: 'a turn is running' })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })

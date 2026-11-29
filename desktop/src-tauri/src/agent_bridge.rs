@@ -1187,6 +1187,8 @@ mod tests {
     fn local_status(stage: &str, message: &str, dir: &Path) -> crate::local::Status {
         crate::local::Status {
             updated_at_ms: 1,
+            created_at_ms: 1,
+            title: None,
             id: "take".into(),
             stage: stage.into(),
             message: message.into(),

@@ -31,6 +31,7 @@ export const PROVIDER_BASE_URLS = {
   openai: "https://api.openai.com/v1",
   gemini: "https://generativelanguage.googleapis.com/v1beta/openai",
   groq: "https://api.groq.com/openai/v1",
+  deepseek: "https://api.deepseek.com/v1",
   ollama: "http://127.0.0.1:11434/v1",
   lmstudio: "http://127.0.0.1:1234/v1",
 } as const;
@@ -101,9 +102,11 @@ export interface ChatOptions {
   messages: ChatMessage[];
 }
 
-function stripCodeFence(text: string): string {
-  const fenced = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(text);
-  return fenced ? fenced[1] : text;
+export function stripCodeFence(text: string): string {
+  const whole = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(text);
+  if (whole) return whole[1];
+  const embedded = /```(?:json)?\s*([\s\S]*?)\s*```/i.exec(text);
+  return embedded ? embedded[1] : text;
 }
 
 export async function chatJSON<T = unknown>(opts: ChatOptions): Promise<{ parsed: T; raw: { text: string } }> {
@@ -113,24 +116,50 @@ export async function chatJSON<T = unknown>(opts: ChatOptions): Promise<{ parsed
     // Rules only. The planner's schema accepts an empty list.
     return { parsed: { moments: [] } as T, raw: { text: "" } };
   }
-  const res = await fetch(`${provider.baseUrl.replace(/\/+$/, "")}/chat/completions`, {
-    method: "POST",
-    redirect: "error",
-    signal: opts.signal,
-    headers: {
-      "Content-Type": "application/json",
-      ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
-      ...provider.headers,
-    },
-    body: JSON.stringify({
+  const url = `${provider.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  const headers = {
+    "Content-Type": "application/json",
+    ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
+    ...provider.headers,
+  };
+  let useResponseFormat = true;
+  let useReasoningParams = false;
+  let res: Response;
+  for (let pass = 0; ; pass++) {
+    const payload: Record<string, unknown> = {
       model: provider.model,
       messages: opts.messages,
-      temperature: opts.temperature,
-      max_tokens: opts.maxTokens,
-      response_format: { type: "json_object" },
-    }),
-  });
-  if (!res.ok) {
+    };
+    if (useReasoningParams) {
+      if (opts.maxTokens !== undefined) payload.max_completion_tokens = opts.maxTokens;
+    } else {
+      if (opts.temperature !== undefined) payload.temperature = opts.temperature;
+      if (opts.maxTokens !== undefined) payload.max_tokens = opts.maxTokens;
+    }
+    if (useResponseFormat) {
+      payload.response_format = { type: "json_object" };
+    }
+    res = await fetch(url, {
+      method: "POST",
+      redirect: "error",
+      signal: opts.signal,
+      headers,
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) break;
+    if (res.status === 400 && pass < 2) {
+      const errText = (await readCapped(res, 64 * 1024).catch(() => "")).toLowerCase();
+      const wantsReasoning =
+        !useReasoningParams &&
+        (errText.includes("max_tokens") || errText.includes("max_completion_tokens") || errText.includes("temperature"));
+      const wantsNoResponseFormat =
+        useResponseFormat && (errText.includes("response_format") || errText.includes("json_object"));
+      if (wantsReasoning || wantsNoResponseFormat) {
+        if (wantsReasoning) useReasoningParams = true;
+        if (wantsNoResponseFormat) useResponseFormat = false;
+        continue;
+      }
+    }
     // The body can echo the transcript, so it is not included in the message.
     throw new LLMError({
       message: `Model provider returned HTTP ${res.status}`,
@@ -139,15 +168,15 @@ export async function chatJSON<T = unknown>(opts: ChatOptions): Promise<{ parsed
     });
   }
   const raw = await readCapped(res, MAX_COMPLETION_BYTES);
-  type Completion = { choices?: Array<{ message?: { content?: string | null } }> } | null;
+  type Completion = { choices?: Array<{ message?: { content?: unknown } }> } | null;
   let body: Completion;
   try {
     body = JSON.parse(raw) as Completion;
   } catch {
-    body = null;
+    throw new LLMError({ message: MODEL_ERROR.unparseable, transient: true, upstreamStatus: res.status });
   }
   const text = body?.choices?.[0]?.message?.content;
-  if (!text) {
+  if (typeof text !== "string" || !text) {
     throw new LLMError({ message: MODEL_ERROR.noCompletion, transient: true, upstreamStatus: res.status });
   }
   let parsed: T;

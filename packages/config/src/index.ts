@@ -217,6 +217,14 @@ function readStored(path: string): StoredFile {
         : ` at ${lineAndColumn(text, findJsonErrorOffset(text))}`;
     throw new ConfigError(`The config file ${path} is not valid JSON${where}.`);
   }
+  if (raw && typeof raw === "object" && !Array.isArray(raw) && "version" in raw) {
+    const version = (raw as { version?: unknown }).version;
+    if (typeof version === "number" && version > 1) {
+      throw new ConfigError(
+        `The config file ${path} was saved by a newer version of Clipy Local (version ${version}). Update Clipy Local to use it.`,
+      );
+    }
+  }
   const parsed = storedConfigSchema.safeParse(raw);
   if (!parsed.success) {
     throw new ConfigError(`The config file ${path} has an invalid setting: ${describeIssues(parsed.error)}.`);
@@ -281,37 +289,49 @@ function resolveTranscription(stored: StoredTranscription | undefined, env: Node
   const envKey = envValue(env, "CLIPY_TRANSCRIBE_API_KEY");
   const envModel = envValue(env, "CLIPY_TRANSCRIBE_MODEL");
   const envBase = envValue(env, "CLIPY_TRANSCRIBE_BASE_URL");
+  const envLanguage = envValue(env, "CLIPY_TRANSCRIBE_LANGUAGE");
 
-  type Draft = { kind: StoredTranscriptionKind; apiKey?: string; model?: string; baseUrl?: string };
+  type Draft = { kind: StoredTranscriptionKind; apiKey?: string; model?: string; baseUrl?: string; language?: string };
   let draft: Draft = { ...(stored ?? DEFAULT_TRANSCRIPTION) };
   if (envKind) {
     const kind = oneOf(TRANSCRIPTION_KINDS, envKind, "CLIPY_TRANSCRIBE");
     if (kind !== draft.kind) draft = { kind };
   }
   if (envBase) {
-    if (envKind && !["openai", "groq", "openai-compatible"].includes(envKind)) {
-      throw new ConfigError(`CLIPY_TRANSCRIBE_BASE_URL only applies to OpenAI-compatible transcription, not ${envKind}.`);
+    if (!["openai", "groq", "openai-compatible"].includes(draft.kind)) {
+      throw new ConfigError(`CLIPY_TRANSCRIBE_BASE_URL only applies to OpenAI-compatible transcription, not ${draft.kind}.`);
     }
     // A different endpoint never inherits the saved key. The model name is kept.
     const model = draft.model ?? defaultTranscriptionModel(draft.kind);
     draft = sameUrl(envBase, transcriptionBase(draft))
-      ? { kind: "openai-compatible", baseUrl: envBase, apiKey: draft.apiKey, model }
-      : { kind: "openai-compatible", baseUrl: envBase, model: draft.model };
+      ? { kind: "openai-compatible", baseUrl: envBase, apiKey: draft.apiKey, model, language: draft.language }
+      : { kind: "openai-compatible", baseUrl: envBase, model: draft.model, language: draft.language };
   }
   if (envKey) {
     if (!envKind && (draft.kind === "local" || draft.kind === "none")) {
       throw new ConfigError(
-        `CLIPY_TRANSCRIBE_API_KEY is set, but transcription is "${draft.kind}". Set CLIPY_TRANSCRIBE (for example openai, groq, deepgram, assemblyai, elevenlabs, or gemini) to use it (config file: ${path}).`,
+        `CLIPY_TRANSCRIBE_API_KEY is set, but transcription is "${draft.kind}". Set CLIPY_TRANSCRIBE (for example openai, groq, deepgram, assemblyai, elevenlabs, gemini, or revai) to use it (config file: ${path}).`,
       );
     }
     draft.apiKey = envKey;
   }
   if (envModel) draft.model = envModel;
+  if (envLanguage) {
+    const cleaned = envLanguage.trim().toLowerCase();
+    if (!/^[a-z]{2}$/.test(cleaned)) {
+      throw new ConfigError(
+        `CLIPY_TRANSCRIBE_LANGUAGE must be a two-letter ISO 639-1 language code (for example "en", "es", "ja"), not "${envLanguage}".`,
+      );
+    }
+    draft.language = cleaned;
+  }
 
   const needKey = (who: string) =>
     new ConfigError(
       `Transcription with ${who} needs an API key. Set CLIPY_TRANSCRIBE_API_KEY or "transcription.apiKey" (config file: ${path}).`,
     );
+
+  const langField = draft.language ? { language: draft.language.trim().toLowerCase() } : {};
 
   switch (draft.kind) {
     case "none":
@@ -323,13 +343,13 @@ function resolveTranscription(stored: StoredTranscription | undefined, env: Node
           `The local transcription model must be one of ${LOCAL_TRANSCRIPTION_MODELS.join(", ")} (CLIPY_TRANSCRIBE_MODEL or "transcription.model", config file: ${path}).`,
         );
       }
-      return { kind: "local", model: model as LocalTranscriptionModel };
+      return { kind: "local", model: model as LocalTranscriptionModel, ...langField };
     }
     case "openai":
     case "groq": {
       if (!draft.apiKey) throw needKey(draft.kind === "openai" ? "OpenAI" : "Groq");
       const preset = TRANSCRIPTION_PRESETS[draft.kind];
-      return { kind: "openai-compatible", baseUrl: preset.baseUrl, apiKey: draft.apiKey, model: draft.model ?? preset.model };
+      return { kind: "openai-compatible", baseUrl: preset.baseUrl, apiKey: draft.apiKey, model: draft.model ?? preset.model, ...langField };
     }
     case "openai-compatible": {
       if (!draft.baseUrl) {
@@ -342,13 +362,16 @@ function resolveTranscription(stored: StoredTranscription | undefined, env: Node
           `OpenAI-compatible transcription needs a model name. Set CLIPY_TRANSCRIBE_MODEL or "transcription.model" (config file: ${path}).`,
         );
       }
-      return { kind: "openai-compatible", baseUrl: draft.baseUrl, apiKey: draft.apiKey ?? "", model: draft.model };
+      return { kind: "openai-compatible", baseUrl: draft.baseUrl, apiKey: draft.apiKey ?? "", model: draft.model, ...langField };
     }
     default: {
       if (!draft.apiKey) throw needKey(draft.kind);
-      return draft.model
-        ? { kind: draft.kind, apiKey: draft.apiKey, model: draft.model }
-        : { kind: draft.kind, apiKey: draft.apiKey };
+      return {
+        kind: draft.kind,
+        apiKey: draft.apiKey,
+        ...(draft.model ? { model: draft.model } : {}),
+        ...langField,
+      };
     }
   }
 }

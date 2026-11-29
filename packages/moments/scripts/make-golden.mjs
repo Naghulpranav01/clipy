@@ -454,6 +454,25 @@ const cases = [];
   });
 }
 
+// 13. Heavy scrolling, right click, and plain key presses without Control (#35).
+{
+  const r = recorder().at(500, 300);
+  r.scroll(1000, 3000, 500, 300, -12, 50);
+  r.at(600, 400).click(4000, "Context Menu", "AXMenuItem", { button: 2 });
+  r.key(5000, 40, "key_down").key(5080, 40, "key_up");
+  r.key(5200, 41, "key_down").key(5280, 41, "key_up");
+  cases.push({
+    name: "scroll-and-plain-keys",
+    description: "Heavy scrolling, right-click context action, and plain key presses without Control.",
+    input: input({
+      durationMs: 7000,
+      transcript: [],
+      ...r.done(),
+      capture: SCREEN,
+    }),
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Running.
 

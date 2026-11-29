@@ -172,7 +172,7 @@ describe("deepgram", () => {
       }),
     );
     const r = await transcribeDeepgram(await audioInput(1), { apiKey: KEY, baseUrl: server.url, model: "nova-2" });
-    expect(r.segments).toEqual([{ startMs: 0, endMs: 800, text: "Hi you." }]);
+    expect(r.segments.map(({ startMs, endMs, text }) => ({ startMs, endMs, text }))).toEqual([{ startMs: 0, endMs: 800, text: "Hi you." }]);
     expect(r.engine).toBe("deepgram:nova-2");
   });
 
@@ -206,7 +206,7 @@ describe("assemblyai", () => {
     });
     const input = await audioInput(6);
     const r = await transcribeAssemblyAI(input, { apiKey: KEY, baseUrl: server.url }, { pollIntervalMs: 5 });
-    expect(r.segments).toEqual([
+    expect(r.segments.map(({ startMs, endMs, text }) => ({ startMs, endMs, text }))).toEqual([
       { startMs: 100, endMs: 3500, text: "One two." },
       { startMs: 5000, endMs: 5400, text: "Three" },
     ]);
@@ -266,7 +266,7 @@ describe("elevenlabs", () => {
       }),
     );
     const r = await transcribeElevenLabs(await audioInput(6), { apiKey: KEY, baseUrl: server.url });
-    expect(r.segments).toEqual([
+    expect(r.segments.map(({ startMs, endMs, text }) => ({ startMs, endMs, text }))).toEqual([
       { startMs: 100, endMs: 3200, text: "Good morning." },
       { startMs: 5000, endMs: 5500, text: "Again" },
     ]);
@@ -542,5 +542,160 @@ describe("openai-compatible gpt-4o transcribe & multi-piece language", () => {
       { maxUploadBytes: 44 + 3 * 32000 },
     );
     expect(r.language).toBe("en");
+  });
+});
+
+describe("provider enhancements and regression fixes", () => {
+  it("parses Gemini timestamp formats and rejects invalid ones (#4)", async () => {
+    const { GeminiTranscript } = await import("../src/providers/gemini.js");
+    const valid = GeminiTranscript.parse({
+      segments: [
+        { start: 1, end: "12", text: "a" },
+        { start: "12.5s", end: "1:02.5", text: "b" },
+        { start: "01:00:00", end: " 3 ", text: "c" },
+      ],
+    });
+    expect(valid.segments.map((s) => [s.start, s.end])).toEqual([
+      [1, 12],
+      [12.5, 62.5],
+      [3600, 3],
+    ]);
+    for (const bad of ["abc", "1:2:3:4", -1]) {
+      expect(GeminiTranscript.safeParse({ segments: [{ start: bad, end: 1, text: "x" }] }).success).toBe(false);
+    }
+  });
+
+  it("retries once on HTTP 429 with Retry-After and honours abort (#32)", async () => {
+    let calls = 0;
+    server = await fakeServer((_req, res) => {
+      calls += 1;
+      if (calls === 1) {
+        res.statusCode = 429;
+        res.setHeader("retry-after", "0");
+        res.end();
+        return;
+      }
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ text: "ok", language: "english", segments: [{ start: 0, end: 1, text: "ok" }] }));
+    });
+    const r = await transcribeOpenAICompatible(await audioInput(1), { baseUrl: `${server.url}/v1`, apiKey: KEY, model: "whisper-1" });
+    expect(calls).toBe(2);
+    expect(r.segments[0].text).toBe("ok");
+
+    const ac = new AbortController();
+    const server2 = await fakeServer((_req, res) => {
+      res.statusCode = 429;
+      res.setHeader("retry-after", "30");
+      res.end();
+      setTimeout(() => ac.abort(), 30);
+    });
+    try {
+      const inp = await audioInput(1);
+      await expect(
+        transcribeOpenAICompatible(
+          { ...inp, signal: ac.signal },
+          { baseUrl: `${server2.url}/v1`, apiKey: KEY, model: "whisper-1" },
+        ),
+      ).rejects.toThrow(/cancelled/i);
+    } finally {
+      await server2.close();
+    }
+  });
+
+  it("normalizes language codes across providers (#74)", async () => {
+    const { normalizeLanguageCode } = await import("../src/providers/common.js");
+    expect(normalizeLanguageCode("english")).toBe("en");
+    expect(normalizeLanguageCode("Chinese")).toBe("zh");
+    expect(normalizeLanguageCode("en-US")).toBe("en");
+    expect(normalizeLanguageCode("unknown-lang-xyz")).toBeUndefined();
+  });
+
+  it("supports Rev.ai, clamps segments to duration, and tolerates transient poll errors (#87, #378, #401)", async () => {
+    const { transcribeRevAI } = await import("../src/providers/revai.js");
+    let polls = 0;
+    server = await fakeServer((req, res) => {
+      res.setHeader("content-type", "application/json");
+      if (req.method === "POST" && req.url === "/speechtotext/v1/jobs") {
+        res.end(JSON.stringify({ id: "j1", status: "in_progress", language: "en" }));
+      } else if (req.url === "/speechtotext/v1/jobs/j1") {
+        polls += 1;
+        if (polls === 1) {
+          res.statusCode = 502;
+          res.end();
+          return;
+        }
+        res.end(JSON.stringify({ id: "j1", status: "transcribed", language: "en" }));
+      } else if (req.url === "/speechtotext/v1/jobs/j1/transcript") {
+        res.end(
+          JSON.stringify({
+            monologues: [
+              {
+                elements: [
+                  { type: "text", value: "Early", ts: -0.2, end_ts: 1 },
+                  { type: "punct", value: "." },
+                  { type: "text", value: "Late", ts: 2.5, end_ts: 3.4 },
+                  { type: "punct", value: "." },
+                  { type: "text", value: "Beyond", ts: 4.5, end_ts: 5 },
+                  { type: "punct", value: "." },
+                ],
+              },
+            ],
+          }),
+        );
+      }
+    });
+    const out = await transcribeRevAI(await audioInput(3), { apiKey: KEY, baseUrl: server.url }, { pollIntervalMs: 5 });
+    expect(polls).toBe(2);
+    expect(out.segments.map((s) => [s.startMs, s.endMs, s.text])).toEqual([
+      [0, 1000, "Early."],
+      [2500, 3000, "Late."],
+    ]);
+    expect(out.segments[0].words).toEqual([{ text: "Early.", startMs: 0, endMs: 1000 }]);
+  });
+
+  it("tolerates transient AssemblyAI poll errors and preserves word timestamps (#185, #401)", async () => {
+    let polls = 0;
+    server = await fakeServer((req, res) => {
+      res.setHeader("content-type", "application/json");
+      if (req.url === "/v2/upload") {
+        res.end(JSON.stringify({ upload_url: `${server!.url}/audio` }));
+      } else if (req.method === "POST" && req.url === "/v2/transcript") {
+        res.end(JSON.stringify({ id: "t1", status: "queued" }));
+      } else if (req.url === "/v2/transcript/t1") {
+        polls += 1;
+        if (polls === 1) {
+          res.statusCode = 503;
+          res.end();
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            id: "t1",
+            status: "completed",
+            language_code: "en",
+            words: [
+              { text: "Hello", start: 100, end: 400 },
+              { text: "world.", start: 450, end: 800 },
+            ],
+          }),
+        );
+      }
+    });
+    const out = await transcribeAssemblyAI(await audioInput(2), { apiKey: KEY, baseUrl: server.url, language: "en" }, { pollIntervalMs: 5 });
+    expect(polls).toBe(2);
+    expect(out.segments[0].words).toEqual([
+      { text: "Hello", startMs: 100, endMs: 400 },
+      { text: "world.", startMs: 450, endMs: 800 },
+    ]);
+  });
+
+  it("returns HTTP 401 for wrong API key on streaming uploads (#382)", async () => {
+    server = await fakeServer((_req, res) => {
+      res.statusCode = 401;
+      res.end();
+    });
+    await expect(
+      transcribeOpenAICompatible(await audioInput(1), { baseUrl: `${server.url}/v1`, apiKey: "bad", model: "whisper-1" }),
+    ).rejects.toMatchObject({ status: 401 });
   });
 });

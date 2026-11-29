@@ -102,6 +102,18 @@ mod tests {
             gap_line(1000, 2500, "Engine failed.\nagain"),
             "1000 ms: Engine failed. again (until 2500 ms)."
         );
+        assert_eq!(
+            gap_line(100, 200, "Line one\r\nline two..."),
+            "100 ms: Line one  line two (until 200 ms)."
+        );
+        assert_eq!(
+            missing_key_gap("Missing key, then Retry."),
+            "0 ms: Missing key. No transcript was made; the recorded audio is unchanged. Fix it in Settings, then Retry."
+        );
+        assert_eq!(
+            missing_key_gap("Missing key,"),
+            "0 ms: Missing key. No transcript was made; the recorded audio is unchanged. Fix it in Settings, then Retry."
+        );
     }
 
     #[test]
@@ -123,5 +135,9 @@ mod tests {
             ]
         );
         assert_eq!(segment_values(vec![(5, 9, "x".into())], 0).len(), 1);
+        assert_eq!(
+            segment_values(vec![(500, 300, "backwards".into())], 1000),
+            vec![json!({"startMs": 500, "endMs": 500, "text": "backwards"})]
+        );
     }
 }

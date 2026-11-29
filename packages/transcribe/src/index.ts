@@ -14,11 +14,12 @@ import { join } from "node:path";
 import { extractAudio, NoAudioTrackError, probeMedia, readWavInfo, throwIfAborted } from "./audio.js";
 import { transcribeLocal } from "./local.js";
 import { transcribeAssemblyAI } from "./providers/assemblyai.js";
-import { audioInputFor, type AudioInput, type EngineOutput } from "./providers/common.js";
+import { audioInputFor, normalizeLanguageCode, type AudioInput, type EngineOutput } from "./providers/common.js";
 import { transcribeDeepgram } from "./providers/deepgram.js";
 import { transcribeElevenLabs } from "./providers/elevenlabs.js";
 import { transcribeGemini } from "./providers/gemini.js";
 import { transcribeOpenAICompatible } from "./providers/openai.js";
+import { transcribeRevAI } from "./providers/revai.js";
 import type { TranscribeOptions, TranscribeResult, TranscriptGap, TranscriptionConfig } from "./types.js";
 
 export type {
@@ -29,11 +30,13 @@ export type {
   TranscriptGap,
   TranscriptionConfig,
   TranscriptSegment,
+  TranscriptWord,
 } from "./types.js";
 export { extractAudio, NoAudioTrackError } from "./audio.js";
 export { defaultModelDir, downloadModel, LOCAL_MODELS, modelStatus, ChecksumError, DownloadTooLargeError, type LocalModel, type ModelFile } from "./models.js";
 export { ModelNotInstalledError } from "./local.js";
 export { ProviderError } from "./providers/http.js";
+export { toSrt, toVtt } from "./subtitles.js";
 
 /** Transcribe a video or audio file. The audio is extracted to a temporary folder that is always removed. */
 export async function transcribe(inputPath: string, config: TranscriptionConfig, options: TranscribeOptions = {}): Promise<TranscribeResult> {
@@ -63,7 +66,8 @@ export async function transcribe(inputPath: string, config: TranscriptionConfig,
     const input = audioInputFor(wavPath, info, signal, (fraction) => onProgress?.({ stage: "transcribe", fraction }));
     input.onProgress?.(0);
     const out: EngineOutput = await runEngine(input, config, options);
-    return { segments: out.segments, engine: out.engine, ...(out.language ? { language: out.language } : {}), gaps: out.gaps };
+    const language = normalizeLanguageCode(out.language);
+    return { segments: out.segments, engine: out.engine, ...(language ? { language } : {}), gaps: out.gaps };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
@@ -81,7 +85,7 @@ function wholeFileGap(totalMs: number, reason: string): TranscriptGap[] {
 function runEngine(input: AudioInput, config: Exclude<TranscriptionConfig, { kind: "none" }>, options: TranscribeOptions): Promise<EngineOutput> {
   switch (config.kind) {
     case "local":
-      return transcribeLocal(input, config.model, options.modelDir, options.speechEngine);
+      return transcribeLocal(input, config.model, options.modelDir, options.speechEngine, config.language);
     case "openai-compatible":
       return transcribeOpenAICompatible(input, config);
     case "deepgram":
@@ -92,6 +96,8 @@ function runEngine(input: AudioInput, config: Exclude<TranscriptionConfig, { kin
       return transcribeElevenLabs(input, config);
     case "gemini":
       return transcribeGemini(input, config);
+    case "revai":
+      return transcribeRevAI(input, config);
     default: {
       const kind = (config as { kind?: unknown }).kind;
       throw new Error(`Unknown transcription kind "${String(kind)}"`);

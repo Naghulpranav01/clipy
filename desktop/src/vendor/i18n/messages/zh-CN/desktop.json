@@ -21,7 +21,8 @@
       "localProcessing": "正在处理…",
       "localReady": "已就绪",
       "signedInAs": "已登录：{email}",
-      "signOut": "退出登录"
+      "signOut": "退出登录",
+      "openRecordingsFolder": "打开录制文件夹"
     },
     "tooltip": {
       "starting": "Clipy，正在开始…",
@@ -128,7 +129,75 @@
       "pitch": "想要任何人都能观看的分享链接、无需管理密钥的 AI 和团队工作区？那是完整版 {fullApp} 应用，需要单独下载。",
       "button": "获取 {fullApp}"
     },
-    "empty": "还没有本地录制"
+    "empty": "还没有本地录制",
+    "destination": {
+      "label": "本地 AI",
+      "title": "视频、AREC 和转录文本保存在此 {device} 上"
+    },
+    "mismatch": {
+      "title": "此 Clipy Local 构建版本不匹配",
+      "body": "此窗口为 Clipy Local 构建，但主程序是 {binary}。请使用 pnpm tauri:build（或 pnpm tauri:dev）重新构建。",
+      "cloud": "官方 Clipy 应用",
+      "local": "Clipy Local",
+      "older": "旧版 Clipy 构建"
+    },
+    "preferences": {
+      "sectionTitle": "AI and transcription",
+      "loading": "Loading settings…",
+      "privacyNoticeMac": "With no model provider and Apple Speech, nothing leaves this {device}. A model provider receives the transcript text, click labels and a bounded sample of pointer and key events. A transcription key sends the audio to that provider.",
+      "privacyNoticeWindows": "With no model provider and a downloaded transcription model, nothing leaves this {device}. A model provider receives the transcript text, click labels and a bounded sample of pointer and key events. A transcription key sends the audio to that provider.",
+      "about": "About",
+      "projectLabel": "Clipy Local",
+      "versionHint": "Version {version} · source and setup notes",
+      "sourceHint": "Source and setup notes",
+      "whatsNewLabel": "What's new",
+      "whatsNewHint": "New features, and a place to try each one",
+      "releasesLabel": "Releases",
+      "releasesHint": "New versions of Clipy Local",
+      "rulesOnly": "Rules only",
+      "customUrl": "Custom URL",
+      "apiKey": "API key",
+      "providerApiKey": "{provider} API key",
+      "keySaved": "{label} saved",
+      "replace": "Replace",
+      "optionalPlaceholder": "{label} (optional)",
+      "keepSavedKey": "Keep the saved key",
+      "leaveEmptyToRemove": "Leave empty and save to remove it.",
+      "momentSelection": "Moment selection",
+      "momentSelectionSubtitle": "Rules pick moments from your clicks, Flare and drawing. A model can also pick the moments you point out while talking.",
+      "modelName": "Model",
+      "modelDefaultPlaceholder": "Model (default {model})",
+      "modelNamePlaceholder": "Model name",
+      "baseUrl": "Base URL",
+      "baseUrlDefaultPlaceholder": "Base URL (default {url})",
+      "baseUrlExamplePlaceholder": "Base URL, for example http://127.0.0.1:8080/v1",
+      "savedRulesOnly": "Saved. Moments come from rules only.",
+      "savedProvider": "Saved. {provider} picks spoken cues from the next recording.",
+      "saving": "Saving…",
+      "save": "Save",
+      "transcription": "Transcription",
+      "transcriptionSubtitleMac": "On this Mac with Apple Speech, while you record. The audio never leaves this Mac.",
+      "transcriptionSubtitleWindows": "A downloaded model transcribes on this PC. A provider key sends the audio to that provider instead.",
+      "transcriptionOptionMac": "On this Mac (Apple Speech)",
+      "transcriptionOptionEnglishFast": "English, fast (download, about 104 MB)",
+      "transcriptionOptionMultilingual": "All languages (download, about 161 MB)",
+      "transcriptionOptionKeyed": "{provider} (your key)",
+      "transcriptionModel": "Transcription model",
+      "transcriptionModelPlaceholder": "Model (optional, the provider's default otherwise)",
+      "savedNextRecording": "Saved. Used from the next recording.",
+      "downloaded": "Downloaded. Transcribes on this {device}.",
+      "removeModel": "Remove ({size})",
+      "checkingDownload": "Checking the download…",
+      "downloadingProgress": "Downloading {received} of {total}",
+      "cancel": "Cancel",
+      "notDownloaded": "Not downloaded yet ({size}).",
+      "download": "Download"
+    },
+    "openFolder": "打开文件夹",
+    "rename": "重命名",
+    "renamePlaceholder": "录制标题",
+    "save": "保存",
+    "totalOnDeviceNever": "此 {device} 上共 {size} · 保留直至删除"
   },
   "whatsNewCard": {
     "updatedTo": "已更新到 {version}",
@@ -265,7 +334,15 @@
       "title": "语言",
       "subtitle": "菜单、窗口和通知。“系统默认”会跟随你的 {os} 语言。",
       "label": "语言"
-    }
+    },
+    "localInfoLocal": "本地录制及其 AREC 上下文保存在此 {device} 的 Clipy 文件夹中，除非保留，否则将在 {days} 天后清除。",
+    "localRetention": {
+      "title": "保留本地录制",
+      "subtitle": "未固定保留的录制在移至废纸篓前保留的天数。",
+      "days": "{days} 天",
+      "never": "永久"
+    },
+    "localInfoNever": "本地录制及其 AREC 上下文将保留在此 {device} 的 Clipy 文件夹中，直至您将其删除。"
   },
   "ui": {
     "on": "开",
@@ -362,7 +439,8 @@
     "clearLabel": "清除快捷键",
     "clear": "清除",
     "startStop": "开始 / 停止",
-    "worksAnywhere": "随处可用"
+    "worksAnywhere": "随处可用",
+    "shortcutConflict": "其他应用或快捷键已占用此按键。"
   },
   "effects": {
     "title": "效果",
@@ -634,14 +712,16 @@
       "confirmTitle": "要在此 {device} 上退出登录吗？",
       "confirmBody": "你的录制会保留在你的资料库中。下一位登录的人会录制到自己的账户。",
       "cancel": "取消"
-    }
+    },
+    "openLocalProject": "打开 Clipy Local 项目"
   },
   "notes": {
     "title": "笔记",
     "smaller": "缩小文字",
     "larger": "放大文字",
     "hide": "隐藏笔记",
-    "placeholder": "要点、链接，还有你总忘记提的那件事…"
+    "placeholder": "要点、链接，还有你总忘记提的那件事…",
+    "privacyNote": "仅您可见，绝不会出现在录制画面中。"
   },
   "webcamControls": {
     "small": "小摄像头",
@@ -759,7 +839,11 @@
     "keyMoments": "关键时刻",
     "transcript": "转写",
     "noSpeech": "未识别到语音。",
-    "transcribing": "正在转写…"
+    "transcribing": "正在转写…",
+    "rename": "重命名",
+    "renamePlaceholder": "录制标题",
+    "save": "保存",
+    "cancel": "取消"
   },
   "whatsNew": {
     "features": {
@@ -927,7 +1011,8 @@
       "agentRunLocal": "只需安装一次 CLI，你的智能体就能用 --local 通过 Clipy Local 录制。不会上传任何内容，也无需账号。",
       "agentThen": "然后让你的智能体验证一项改动，并通过 Clipy 发送证明。",
       "agentThenLocal": "然后让你的智能体验证一项改动，并把 AREC 路径交给你作为证明。",
-      "howItWorks": "了解原理 ↗"
+      "howItWorks": "了解原理 ↗",
+      "screenshotNoteLocal": "任何内容都不会离开这台电脑"
     }
   },
   "onboarding": {
@@ -1076,7 +1161,8 @@
       "trayHint": "Windows 会把新图标藏在 <key>^</key> 后面。把 Clipy 拖到任务栏上，一键即可打开。",
       "trayTime": "9:41",
       "trayDay": "星期二",
-      "startRecording": "开始录制"
+      "startRecording": "开始录制",
+      "arecSaved": "已保存 AREC"
     }
   },
   "clipboard": {

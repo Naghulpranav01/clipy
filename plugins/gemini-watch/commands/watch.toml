@@ -1,0 +1,8 @@
+description = "Watch a YouTube video, a Loom link, or a local video file via Clipy CLI and answer questions with timestamps."
+prompt = """
+Watch the video and answer the user's question following the instructions in GEMINI.md.
+
+User input: {{args}}
+
+If `clipy` is not on PATH, use `npx -y @clipy/cli@0.21.0`.
+"""

@@ -1,8 +1,16 @@
+/** A single word with millisecond timestamps from the recording start. */
+export interface TranscriptWord {
+  text: string;
+  startMs: number;
+  endMs: number;
+}
+
 /** One spoken stretch, in milliseconds from the start of the recording. */
 export interface TranscriptSegment {
   startMs: number;
   endMs: number;
   text: string;
+  words?: TranscriptWord[];
 }
 
 export type LocalModelId = "english-fast" | "multilingual";
@@ -17,13 +25,14 @@ export type LocalModelId = "english-fast" | "multilingual";
  */
 export type TranscriptionConfig =
   | { kind: "none" }
-  | { kind: "local"; model: LocalModelId }
-  | { kind: "openai-compatible"; baseUrl: string; apiKey: string; model: string }
+  | { kind: "local"; model: LocalModelId; language?: string }
+  | { kind: "openai-compatible"; baseUrl: string; apiKey: string; model: string; language?: string }
   | {
-      kind: "deepgram" | "assemblyai" | "elevenlabs" | "gemini";
+      kind: "deepgram" | "assemblyai" | "elevenlabs" | "gemini" | "revai";
       apiKey: string;
       model?: string;
       baseUrl?: string;
+      language?: string;
     };
 
 export interface TranscriptGap {

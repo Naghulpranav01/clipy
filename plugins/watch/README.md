@@ -74,9 +74,9 @@ clipy speech install                 # about 35 MB
   import asks before it downloads the speech model (GitHub or Hugging Face,
   from the sherpa-onnx project) and the engine that runs it.
 
-## Codex, Cursor and other agents
+## Codex, Cursor, Gemini CLI and other agents
 
-The same workflow is a skill for other agents:
+The same workflow is available as a Gemini CLI extension in [`plugins/gemini-watch`](../gemini-watch/README.md), and as a skill for other agents:
 
 ```bash
 npm i -g @clipy/cli

@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { readFile } from "node:fs/promises";
 import { joinUrl, ProviderError, requestJson } from "./http.js";
-import { groupWordsIntoSegments, toTimeline, type RelativeSegment } from "../chunking.js";
+import { groupWordsIntoSegments, toTimeline, wordJoinerForLanguage, type RelativeSegment, type TimedWord } from "../chunking.js";
 import type { AudioInput, EngineOutput } from "./common.js";
 
 export const DEEPGRAM_BASE_URL = "https://api.deepgram.com";
@@ -29,7 +29,7 @@ const Answer = z.object({
 
 export async function transcribeDeepgram(
   input: AudioInput,
-  config: { apiKey: string; model?: string; baseUrl?: string },
+  config: { apiKey: string; model?: string; baseUrl?: string; language?: string },
 ): Promise<EngineOutput> {
   const provider = "deepgram";
   const model = config.model || DEEPGRAM_DEFAULT_MODEL;
@@ -38,8 +38,9 @@ export async function transcribeDeepgram(
     smart_format: "true",
     punctuate: "true",
     utterances: "true",
-    detect_language: "true",
   });
+  if (config.language) params.set("language", config.language);
+  else params.set("detect_language", "true");
   const url = `${joinUrl(config.baseUrl || DEEPGRAM_BASE_URL, "v1/listen")}?${params}`;
   const audio = await readFile(input.wavPath);
   const raw = await requestJson(
@@ -51,18 +52,28 @@ export async function transcribeDeepgram(
   const parsed = Answer.safeParse(raw);
   if (!parsed.success) throw new ProviderError(provider, 200, "unexpected answer shape");
   const channel = parsed.data.results.channels?.[0];
+  const rawWords: TimedWord[] = (channel?.alternatives?.[0]?.words ?? []).map((w) => ({
+    start: w.start,
+    end: w.end,
+    text: w.punctuated_word ?? w.word,
+  }));
   let segments: RelativeSegment[];
   const utterances = parsed.data.results.utterances;
   if (utterances && utterances.length > 0) {
-    segments = utterances.map((u) => ({ start: u.start, end: u.end, text: u.transcript }));
+    segments = utterances.map((u) => {
+      const segWords = rawWords.filter((w) => w.start >= u.start - 0.02 && w.end <= u.end + 0.02);
+      return segWords.length > 0
+        ? { start: u.start, end: u.end, text: u.transcript, words: segWords }
+        : { start: u.start, end: u.end, text: u.transcript };
+    });
   } else {
-    const words = channel?.alternatives?.[0]?.words ?? [];
-    segments = groupWordsIntoSegments(words.map((w) => ({ start: w.start, end: w.end, text: w.punctuated_word ?? w.word })));
+    const joiner = wordJoinerForLanguage(channel?.detected_language ?? config.language);
+    segments = groupWordsIntoSegments(rawWords, joiner);
   }
   input.onProgress?.(1);
   return {
-    segments: toTimeline(segments),
-    language: channel?.detected_language,
+    segments: toTimeline(segments, input.info.durationSec),
+    language: channel?.detected_language ?? config.language,
     engine: `deepgram:${model}`,
     gaps: [],
   };

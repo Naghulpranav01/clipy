@@ -108,6 +108,11 @@ pub fn cancel_local_model_download(model: LocalModelId) {
     downloads::cancel(model);
 }
 
+#[tauri::command]
+pub fn remove_local_model(model: LocalModelId) -> Result<(), String> {
+    downloads::remove(model)
+}
+
 /// Model downloads on Windows, through `clipy_local_stt::download_model`.
 #[cfg(target_os = "windows")]
 mod downloads {
@@ -147,6 +152,13 @@ mod downloads {
         if let Some(job) = JOBS.lock().get(&model) {
             job.cancel.cancel();
         }
+    }
+
+    pub(super) fn remove(model: LocalModelId) -> Result<(), String> {
+        if running(model) {
+            return Err("Cannot remove the model while it is downloading.".into());
+        }
+        clipy_local_stt::remove_model(model.to_stt(), None).map_err(|e| e.to_string())
     }
 
     /// Start the download, or join the one already running for `model`.
@@ -257,6 +269,10 @@ mod downloads {
     }
 
     pub(super) fn cancel(_model: LocalModelId) {}
+
+    pub(super) fn remove(_model: LocalModelId) -> Result<(), String> {
+        Ok(())
+    }
 
     pub(super) async fn download(_app: AppHandle, _model: LocalModelId) -> Result<(), String> {
         Err("This Mac transcribes on the device with Apple Speech, so there is no model to download.".into())

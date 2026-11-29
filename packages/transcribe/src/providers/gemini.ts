@@ -65,7 +65,7 @@ function parseReply(text: string): unknown {
 
 export async function transcribeGemini(
   input: AudioInput,
-  config: { apiKey: string; model?: string; baseUrl?: string },
+  config: { apiKey: string; model?: string; baseUrl?: string; language?: string },
   limits: { maxSec?: number; targetSec?: number } = {},
 ): Promise<EngineOutput> {
   const provider = "gemini";
@@ -74,12 +74,13 @@ export async function transcribeGemini(
   // Inline requests are capped at 20 MB; 5 minutes of WAV is about 13 MB once base64 encoded.
   const maxSec = limits.maxSec ?? 300;
   const targetSec = limits.targetSec ?? 240;
+  const prompt = config.language ? `${PROMPT} The audio is in ISO 639-1 language "${config.language}".` : PROMPT;
   const { segments, language, gaps } = await runInPieces(input, { maxSec, targetSec }, async (wav, durSec) => {
     const body = {
       contents: [
         {
           role: "user",
-          parts: [{ inline_data: { mime_type: "audio/wav", data: wav.toString("base64") } }, { text: PROMPT }],
+          parts: [{ inline_data: { mime_type: "audio/wav", data: wav.toString("base64") } }, { text: prompt }],
         },
       ],
       generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA },

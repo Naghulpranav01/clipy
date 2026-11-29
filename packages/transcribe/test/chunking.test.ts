@@ -7,6 +7,7 @@ import {
   planChunks,
   speechSecIn,
   tokensInCore,
+  toTimeline,
   trimToSpeech,
   type ChunkPlan,
   type SilenceSpan,
@@ -223,10 +224,36 @@ describe("grouping", () => {
       { start: 6, end: 6.5, text: "after" },
       { start: 6.5, end: 7, text: "pause" },
     ];
-    expect(groupWordsIntoSegments(words)).toEqual([
+    expect(groupWordsIntoSegments(words).map(({ start, end, text }) => ({ start, end, text }))).toEqual([
       { start: 0, end: 3.2, text: "This is first." },
       { start: 3.3, end: 4, text: "Then more" },
       { start: 6, end: 7, text: "after pause" },
     ]);
+  });
+
+  it("drops zero-length and reversed segments outside the audio (#403)", () => {
+    expect(
+      toTimeline(
+        [
+          { start: 1, end: 1.5, text: "hi" },
+          { start: 30, end: 30, text: "Thank you." },
+          { start: -1, end: -1, text: "Before" },
+          { start: 31, end: 30, text: "Reversed" },
+          { start: 4, end: 4, text: "Edge" },
+        ],
+        4,
+      ),
+    ).toEqual([
+      { startMs: 1000, endMs: 1500, text: "hi" },
+      { startMs: 4000, endMs: 4000, text: "Edge" },
+    ]);
+  });
+
+  it("joins words without spaces for CJK languages (#33)", () => {
+    const words = [
+      { start: 0, end: 0.5, text: "こん" },
+      { start: 0.5, end: 1.0, text: "にちは" },
+    ];
+    expect(groupWordsIntoSegments(words, "")[0].text).toBe("こんにちは");
   });
 });

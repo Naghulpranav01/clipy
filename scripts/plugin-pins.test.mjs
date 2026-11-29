@@ -23,7 +23,7 @@ function walk(dir) {
   });
 }
 
-const files = walk(pluginsDir).filter((f) => /\.(md|tsx?|json|mjs|js)$/.test(f));
+const files = walk(pluginsDir).filter((f) => /\.(md|tsx?|json|mjs|js|toml)$/.test(f));
 const versions = new Map();
 const problems = [];
 for (const file of files) {
@@ -76,9 +76,18 @@ for (const entry of marketplace.plugins ?? []) {
   }
 }
 for (const folder of readdirSync(pluginsDir)) {
-  if (statSync(join(pluginsDir, folder)).isDirectory()) {
-    assert.ok(listedSources.has(folder), `plugins/${folder} is not listed in .claude-plugin/marketplace.json`);
+  const folderPath = join(pluginsDir, folder);
+  if (!statSync(folderPath).isDirectory()) continue;
+  if (folder === "gemini-watch") {
+    assert.ok(statSync(join(folderPath, "gemini-extension.json")).isFile(), "plugins/gemini-watch/gemini-extension.json missing");
+    assert.ok(statSync(join(folderPath, "README.md")).isFile(), "plugins/gemini-watch/README.md missing");
+    assert.ok(statSync(join(folderPath, "commands", "watch.toml")).isFile(), "plugins/gemini-watch/commands/watch.toml missing");
+    const claudeWatch = readFileSync(join(pluginsDir, "watch", "skills", "watch", "SKILL.md"), "utf8").split("---\n", 3)[2].trimStart();
+    const geminiWatch = readFileSync(join(folderPath, "GEMINI.md"), "utf8").trimStart();
+    assert.equal(geminiWatch, claudeWatch, "plugins/gemini-watch/GEMINI.md drifted from plugins/watch/skills/watch/SKILL.md");
+    continue;
   }
+  assert.ok(listedSources.has(folder), `plugins/${folder} is not listed in .claude-plugin/marketplace.json`);
 }
 
 // #224: Keep minimum CLI version in sync across plugins and flag unnoted newer CLI mentions.

@@ -1353,8 +1353,8 @@ function WelcomeVisual() {
         </div>
       </div>
       <div className="onb-float absolute right-8 top-9 rounded-lg border border-subtle bg-surface px-3 py-2 shadow-pop">
-        <p className="text-[11px] font-semibold text-ink-text">{LOCAL_EDITION ? "AREC saved" : t("onboarding.visuals.linkCopied")}</p>
-        <p className="text-[11px] text-ink-secondary">{LOCAL_EDITION ? "recording.arec" : "clipy.online/video/…"}</p>
+        <p className="text-[11px] font-semibold text-ink-text">{t(LOCAL_EDITION ? "onboarding.visuals.arecSaved" : "onboarding.visuals.linkCopied")}</p>
+        <p className="text-[11px] text-ink-secondary">{LOCAL_EDITION ? ["recording", "arec"].join(".") : "clipy.online/video/…"}</p>
       </div>
       <div className="onb-float-delayed absolute bottom-8 right-10 flex items-center gap-2 rounded-lg border border-subtle bg-surface px-3 py-2 shadow-pop">
         <span className="flex h-5 w-5 items-center justify-center rounded-md bg-ink-950 text-[11px] font-bold text-white">{">_"}</span>

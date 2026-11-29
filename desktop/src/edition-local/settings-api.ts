@@ -86,6 +86,7 @@ export type ModelPreset =
   | "openai"
   | "gemini"
   | "groq"
+  | "deepseek"
   | "ollama"
   | "lmstudio"
   | "custom";
@@ -205,6 +206,10 @@ export function downloadLocalModel(model: LocalModelId): Promise<void> {
 
 export function cancelLocalModelDownload(model: LocalModelId): Promise<void> {
   return invoke<void>("cancel_local_model_download", { model });
+}
+
+export function removeLocalModel(model: LocalModelId): Promise<void> {
+  return invoke<void>("remove_local_model", { model });
 }
 
 export function onLocalModelProgress(handler: (progress: LocalModelProgressDto) => void): Promise<UnlistenFn> {

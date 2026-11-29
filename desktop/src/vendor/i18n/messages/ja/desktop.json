@@ -21,7 +21,8 @@
       "localProcessing": "処理中…",
       "localReady": "完了",
       "signedInAs": "{email} でサインイン中",
-      "signOut": "サインアウト"
+      "signOut": "サインアウト",
+      "openRecordingsFolder": "録画フォルダーを開く"
     },
     "tooltip": {
       "starting": "Clipy、開始中…",
@@ -128,7 +129,75 @@
       "pitch": "誰でも視聴できる共有リンク、キー管理不要の AI、チームのワークスペースが必要ですか？それは完全版の {fullApp} アプリで、別途ダウンロードできます。",
       "button": "{fullApp} を入手"
     },
-    "empty": "ローカル録画はまだありません"
+    "empty": "ローカル録画はまだありません",
+    "destination": {
+      "label": "ローカル AI",
+      "title": "動画、AREC、文字起こしはこの {device} に保存されます"
+    },
+    "mismatch": {
+      "title": "Clipy Local のビルドが一致しません",
+      "body": "ウィンドウは Clipy Local 用にビルドされていますが、本体は {binary} です。pnpm tauri:build（または pnpm tauri:dev）で再ビルドしてください。",
+      "cloud": "公式 Clipy アプリ",
+      "local": "Clipy Local",
+      "older": "古い Clipy ビルド"
+    },
+    "preferences": {
+      "sectionTitle": "AI and transcription",
+      "loading": "Loading settings…",
+      "privacyNoticeMac": "With no model provider and Apple Speech, nothing leaves this {device}. A model provider receives the transcript text, click labels and a bounded sample of pointer and key events. A transcription key sends the audio to that provider.",
+      "privacyNoticeWindows": "With no model provider and a downloaded transcription model, nothing leaves this {device}. A model provider receives the transcript text, click labels and a bounded sample of pointer and key events. A transcription key sends the audio to that provider.",
+      "about": "About",
+      "projectLabel": "Clipy Local",
+      "versionHint": "Version {version} · source and setup notes",
+      "sourceHint": "Source and setup notes",
+      "whatsNewLabel": "What's new",
+      "whatsNewHint": "New features, and a place to try each one",
+      "releasesLabel": "Releases",
+      "releasesHint": "New versions of Clipy Local",
+      "rulesOnly": "Rules only",
+      "customUrl": "Custom URL",
+      "apiKey": "API key",
+      "providerApiKey": "{provider} API key",
+      "keySaved": "{label} saved",
+      "replace": "Replace",
+      "optionalPlaceholder": "{label} (optional)",
+      "keepSavedKey": "Keep the saved key",
+      "leaveEmptyToRemove": "Leave empty and save to remove it.",
+      "momentSelection": "Moment selection",
+      "momentSelectionSubtitle": "Rules pick moments from your clicks, Flare and drawing. A model can also pick the moments you point out while talking.",
+      "modelName": "Model",
+      "modelDefaultPlaceholder": "Model (default {model})",
+      "modelNamePlaceholder": "Model name",
+      "baseUrl": "Base URL",
+      "baseUrlDefaultPlaceholder": "Base URL (default {url})",
+      "baseUrlExamplePlaceholder": "Base URL, for example http://127.0.0.1:8080/v1",
+      "savedRulesOnly": "Saved. Moments come from rules only.",
+      "savedProvider": "Saved. {provider} picks spoken cues from the next recording.",
+      "saving": "Saving…",
+      "save": "Save",
+      "transcription": "Transcription",
+      "transcriptionSubtitleMac": "On this Mac with Apple Speech, while you record. The audio never leaves this Mac.",
+      "transcriptionSubtitleWindows": "A downloaded model transcribes on this PC. A provider key sends the audio to that provider instead.",
+      "transcriptionOptionMac": "On this Mac (Apple Speech)",
+      "transcriptionOptionEnglishFast": "English, fast (download, about 104 MB)",
+      "transcriptionOptionMultilingual": "All languages (download, about 161 MB)",
+      "transcriptionOptionKeyed": "{provider} (your key)",
+      "transcriptionModel": "Transcription model",
+      "transcriptionModelPlaceholder": "Model (optional, the provider's default otherwise)",
+      "savedNextRecording": "Saved. Used from the next recording.",
+      "downloaded": "Downloaded. Transcribes on this {device}.",
+      "removeModel": "Remove ({size})",
+      "checkingDownload": "Checking the download…",
+      "downloadingProgress": "Downloading {received} of {total}",
+      "cancel": "Cancel",
+      "notDownloaded": "Not downloaded yet ({size}).",
+      "download": "Download"
+    },
+    "openFolder": "フォルダーを開く",
+    "rename": "名前を変更",
+    "renamePlaceholder": "録画のタイトル",
+    "save": "保存",
+    "totalOnDeviceNever": "この {device} に {size} · 削除するまで保持"
   },
   "whatsNewCard": {
     "updatedTo": "{version} にアップデートしました",
@@ -265,7 +334,15 @@
       "title": "言語",
       "subtitle": "メニュー、ウィンドウ、通知。システムのデフォルトは {os} の言語に従います。",
       "label": "言語"
-    }
+    },
+    "localInfoLocal": "ローカル録画とその AREC コンテキストはこの {device} の Clipy フォルダーに保存され、保持しない限り {days} 日後に削除されます。",
+    "localRetention": {
+      "title": "ローカル録画の保持期間",
+      "subtitle": "保持していない録画がゴミ箱に移動するまでの期間です。",
+      "days": "{days} 日",
+      "never": "無期限"
+    },
+    "localInfoNever": "ローカル録画とその AREC コンテキストは、削除するまでこの {device} の Clipy フォルダーに保存されます。"
   },
   "ui": {
     "on": "オン",
@@ -362,7 +439,8 @@
     "clearLabel": "ショートカットを解除",
     "clear": "解除",
     "startStop": "開始 / 停止",
-    "worksAnywhere": "どこでも使えます"
+    "worksAnywhere": "どこでも使えます",
+    "shortcutConflict": "別のアプリまたはショートカットがこのキーをすでに使用しています。"
   },
   "effects": {
     "title": "エフェクト",
@@ -634,14 +712,16 @@
       "confirmTitle": "この{device}からサインアウトしますか？",
       "confirmBody": "録画はライブラリに残ります。次にサインインした人は自分のアカウントに録画します。",
       "cancel": "キャンセル"
-    }
+    },
+    "openLocalProject": "Clipy Local プロジェクトを開く"
   },
   "notes": {
     "title": "メモ",
     "smaller": "文字を小さく",
     "larger": "文字を大きく",
     "hide": "メモを隠す",
-    "placeholder": "話すポイント、リンク、いつも言い忘れるあのこと…"
+    "placeholder": "話すポイント、リンク、いつも言い忘れるあのこと…",
+    "privacyNote": "あなただけが見られます。録画には含まれません。"
   },
   "webcamControls": {
     "small": "カメラ（小）",
@@ -759,7 +839,11 @@
     "keyMoments": "キーモーメント",
     "transcript": "文字起こし",
     "noSpeech": "音声は認識されませんでした。",
-    "transcribing": "文字起こし中…"
+    "transcribing": "文字起こし中…",
+    "rename": "名前を変更",
+    "renamePlaceholder": "録画のタイトル",
+    "save": "保存",
+    "cancel": "キャンセル"
   },
   "whatsNew": {
     "features": {
@@ -927,7 +1011,8 @@
       "agentRunLocal": "CLI を一度インストールすれば、エージェントが --local で Clipy Local を使って録画します。何もアップロードされず、アカウントも不要です。",
       "agentThen": "その後、エージェントに変更の確認を依頼し、Clipy で証拠を送ってもらいましょう。",
       "agentThenLocal": "あとはエージェントに変更の確認を頼み、証拠として AREC のパスを受け取ってください。",
-      "howItWorks": "仕組み ↗"
+      "howItWorks": "仕組み ↗",
+      "screenshotNoteLocal": "このコンピューターの外には送信されません"
     }
   },
   "onboarding": {
@@ -1076,7 +1161,8 @@
       "trayHint": "Windows は新しいアイコンを <key>^</key> の奥に隠します。Clipy をタスクバーにドラッグすれば、ワンクリックで開けます。",
       "trayTime": "9:41",
       "trayDay": "火曜日",
-      "startRecording": "録画を開始"
+      "startRecording": "録画を開始",
+      "arecSaved": "AREC を保存しました"
     }
   },
   "clipboard": {

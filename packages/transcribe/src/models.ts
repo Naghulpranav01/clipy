@@ -263,11 +263,19 @@ async function saveVerified(
         throw new DownloadTooLargeError(label, maxBytes);
       }
       hash.update(value);
-      await fh.write(value);
+      let offset = 0;
+      while (offset < value.byteLength) {
+        const { bytesWritten } = await fh.write(value, offset, value.byteLength - offset);
+        if (bytesWritten <= 0) {
+          throw new Error(`Could not download ${label}: short write to disk`);
+        }
+        offset += bytesWritten;
+      }
       onBytes?.(value.byteLength);
     }
   } catch (err) {
     if (err instanceof DownloadTooLargeError) throw err;
+    if (err instanceof Error && err.message.startsWith(`Could not download ${label}:`)) throw err;
     if (signal?.aborted) throw cancelled();
     if (isStalled()) throw stalled();
     throw new Error(`Could not download ${label}: the connection dropped`);

@@ -919,7 +919,7 @@ function ScreenshotPractice({ hotkey }: { hotkey: string }) {
     }
   };
   return (
-    <PracticeFrame note={LOCAL_EDITION ? "Nothing leaves this computer" : t("practice.screenshotNote")}>
+    <PracticeFrame note={t(LOCAL_EDITION ? "practice.screenshotNoteLocal" : "practice.screenshotNote")}>
       <div className="flex h-full flex-col justify-center gap-4 px-8">
         {editorOn === false ? (
           <div>

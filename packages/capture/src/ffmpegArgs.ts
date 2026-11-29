@@ -2,7 +2,7 @@
  * ffmpeg argument building, one backend per OS. Pure functions, so every
  * platform's command line is unit tested on any machine.
  */
-import type { Platform } from "./types.js";
+import type { CaptureQuality, Platform } from "./types.js";
 
 export type Backend = "x11grab" | "avfoundation" | "ddagrab" | "gdigrab";
 
@@ -36,8 +36,13 @@ export type AudioInput =
 export interface CapturePlan {
   video: VideoInput;
   audio?: AudioInput;
+  /** Optional second audio input (e.g. Linux system audio monitor mixed with mic). */
+  extraAudio?: AudioInput;
+  /** Optional crop applied in the video filter (used for region capture on ddagrab/avfoundation). */
+  crop?: Rect;
   fps: number;
   encoder: H264Encoder;
+  quality?: CaptureQuality;
   maxSeconds?: number;
   output: string;
 }
@@ -110,23 +115,30 @@ function audioInputArgs(a: AudioInput): string[] {
   }
 }
 
-function encoderArgs(encoder: H264Encoder, fps: number): string[] {
+function encoderArgs(encoder: H264Encoder, fps: number, quality: CaptureQuality = "balanced"): string[] {
   // A keyframe every two seconds: each MP4 fragment starts on one, so a crash
   // loses at most the last couple of seconds.
   const gop = ["-g", String(Math.max(1, Math.round(fps * 2)))];
   switch (encoder) {
-    case "libx264":
-      return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", ...gop];
-    case "h264_videotoolbox":
-      return ["-c:v", "h264_videotoolbox", "-realtime", "1", "-b:v", "8M", "-pix_fmt", "yuv420p", ...gop];
-    case "h264_mf":
-      return ["-c:v", "h264_mf", "-b:v", "8M", "-pix_fmt", "yuv420p", ...gop];
+    case "libx264": {
+      const crf = quality === "small" ? "28" : quality === "high" ? "18" : "23";
+      return ["-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-pix_fmt", "yuv420p", ...gop];
+    }
+    case "h264_videotoolbox": {
+      const bitrate = quality === "small" ? "3M" : quality === "high" ? "16M" : "8M";
+      return ["-c:v", "h264_videotoolbox", "-realtime", "1", "-b:v", bitrate, "-pix_fmt", "yuv420p", ...gop];
+    }
+    case "h264_mf": {
+      const bitrate = quality === "small" ? "3M" : quality === "high" ? "16M" : "8M";
+      return ["-c:v", "h264_mf", "-b:v", bitrate, "-pix_fmt", "yuv420p", ...gop];
+    }
   }
 }
 
 /** Frames to yuv420p at even sizes; ddagrab frames live on the GPU first. */
-export function videoFilter(backend: Backend): string {
-  const common = "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p";
+export function videoFilter(backend: Backend, crop?: Rect): string {
+  const cropFilter = crop ? `crop=${even(crop.width)}:${even(crop.height)}:${Math.max(0, Math.round(crop.x))}:${Math.max(0, Math.round(crop.y))},` : "";
+  const common = `${cropFilter}scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p`;
   return backend === "ddagrab" ? `hwdownload,format=bgra,${common}` : common;
 }
 
@@ -139,6 +151,7 @@ export function buildFfmpegArgs(plan: CapturePlan): string[] {
   const video = videoInputArgs(plan.video, plan.fps);
   args.push(...video);
   let audioMap: string | null = null;
+  let hasTwoAudioInputs = false;
   if (plan.video.backend === "avfoundation") {
     const audio = plan.audio?.backend === "avfoundation" ? plan.audio.device : "none";
     args.push("-i", `${plan.video.device}:${audio}`);
@@ -146,13 +159,23 @@ export function buildFfmpegArgs(plan: CapturePlan): string[] {
   } else if (plan.audio) {
     if (plan.audio.backend === "avfoundation") throw new Error("avfoundation audio needs the avfoundation video backend");
     args.push(...audioInputArgs(plan.audio));
-    audioMap = "1:a:0";
+    if (plan.extraAudio) {
+      if (plan.extraAudio.backend === "avfoundation") throw new Error("avfoundation audio needs the avfoundation video backend");
+      args.push(...audioInputArgs(plan.extraAudio));
+      hasTwoAudioInputs = true;
+    } else {
+      audioMap = "1:a:0";
+    }
   }
   args.push("-map", "0:v:0");
-  if (audioMap) args.push("-map", audioMap);
-  args.push("-vf", videoFilter(plan.video.backend));
-  args.push(...encoderArgs(plan.encoder, plan.fps));
-  if (audioMap) args.push("-c:a", "aac", "-b:a", "128k", "-ac", "2");
+  if (hasTwoAudioInputs) {
+    args.push("-filter_complex", "[1:a][2:a]amix=inputs=2:duration=longest[aout]", "-map", "[aout]");
+  } else if (audioMap) {
+    args.push("-map", audioMap);
+  }
+  args.push("-vf", videoFilter(plan.video.backend, plan.crop));
+  args.push(...encoderArgs(plan.encoder, plan.fps, plan.quality));
+  if (audioMap || hasTwoAudioInputs) args.push("-c:a", "aac", "-b:a", "128k", "-ac", "2");
   if (plan.maxSeconds !== undefined && plan.maxSeconds > 0) args.push("-t", String(plan.maxSeconds));
   // A still screen compresses to almost nothing, so without flushing the
   // header and fragments can sit in ffmpeg's output buffer for many seconds

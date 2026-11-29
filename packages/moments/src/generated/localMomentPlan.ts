@@ -57,7 +57,7 @@ export type LocalMomentPlan = {
 export function parseLocalMoments(value: unknown, durationMs: number) {
     const result = z.object({ moments: z.array(z.object({
             timestamp_ms: z.number().int().nonnegative().lt(durationMs),
-            reason: z.string().trim().min(1).max(1000).refine(s => Buffer.byteLength(s) <= 1000),
+            reason: z.string().trim().min(1).max(1000).refine(s => Buffer.byteLength(s) <= 1000).refine(s => s.toLowerCase() !== 'short reason grounded in the transcript', { message: 'Reason must not copy the prompt example' }),
         }).strict()).max(LOCAL_SPOKEN_MOMENTS_MAX) }).strict().parse(value);
     return { moments: result.moments.sort((a, b) => a.timestamp_ms - b.timestamp_ms)
             .filter((moment, i, all) => i === 0 || moment.timestamp_ms !== all[i - 1].timestamp_ms) };

@@ -293,6 +293,7 @@ async function finishedInApp($: $, options: PluginOptions, arec: string | null, 
 
 const LOST_CONTACT = "Can't reach Clipy to check on the recording"
 let statusFails = 0
+let deadReplies = 0
 
 /** The app quit or crashed mid-take: clear the CLI's session so Record works again, and say so. */
 async function appDied($: $, options: PluginOptions): Promise<void> {
@@ -307,6 +308,7 @@ async function appDied($: $, options: PluginOptions): Promise<void> {
 function watch($: $, options: PluginOptions): void {
   if (stopWatching) return
   statusFails = 0
+  deadReplies = 0
   let n = 0
   const timer = $.clock.every(1000, () => {
     n += 1
@@ -325,17 +327,21 @@ function watch($: $, options: PluginOptions): void {
         if (now.phase !== 'recording') return
         if (state === 'ended' || state === 'none') {
           statusFails = 0
+          deadReplies = 0
           await finishedInApp($, options, now.arec, now.upload === true)
         } else if (state === 'recording') {
           statusFails = 0
+          deadReplies = 0
           if (now.error?.startsWith(LOST_CONTACT)) {
             await update($, recording, (st): RecordState => (st.phase === 'recording' ? { ...st, error: null } : st))
           }
         } else if (state === 'dead') {
           // Once could be a blip while the app is busy; twice in a row, it is gone.
-          statusFails += 1
-          if (statusFails >= 2) await appDied($, options)
+          statusFails = 0
+          deadReplies += 1
+          if (deadReplies >= 2) await appDied($, options)
         } else {
+          deadReplies = 0
           statusFails += 1
           if (statusFails >= STATUS_FAILS_BEFORE_ERROR) {
             const why = error || 'no answer'
@@ -345,6 +351,7 @@ function watch($: $, options: PluginOptions): void {
           }
         }
       } catch (e) {
+        deadReplies = 0
         statusFails += 1
         if (statusFails >= STATUS_FAILS_BEFORE_ERROR) {
           const why = e instanceof Error ? e.message : String(e)

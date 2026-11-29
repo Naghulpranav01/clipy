@@ -639,8 +639,13 @@ export function onLocalRecordingProgress(
   );
 }
 
-export function listLocalRecordings(): Promise<LocalRecordingProgressDto[]> {
-  return invoke<LocalRecordingProgressDto[]>("list_local_recordings");
+export interface LocalRecordingsListingDto {
+  retentionDays: number | null;
+  recordings: LocalRecordingProgressDto[];
+}
+
+export function listLocalRecordings(): Promise<LocalRecordingsListingDto> {
+  return invoke<LocalRecordingsListingDto>("list_local_recordings");
 }
 
 export function onWebcamStart(handler: (deviceId: string | null) => void): Promise<UnlistenFn> {
@@ -1708,6 +1713,7 @@ export interface LocalFrameDto {
 
 export interface LocalRecordingDto {
   id: string;
+  title?: string | null;
   directory: string;
   videoPath: string;
   arecPath: string;
@@ -1730,4 +1736,16 @@ export function showLocalViewer(id: string): Promise<void> {
 
 export function revealLocalRecordingFile(path: string): Promise<void> {
   return invoke<void>("reveal_local_recording_file", { path });
+}
+
+export function openLocalRecordingsFolder(): Promise<void> {
+  return invoke<void>("open_local_recordings_folder");
+}
+
+export function renameLocalRecording(id: string, title: string): Promise<string | null> {
+  return invoke<string | null>("rename_local_recording", { id, title });
+}
+
+export function setLocalRetentionDays(days: number | null): Promise<number | null> {
+  return invoke<number | null>("set_local_retention_days", { days });
 }

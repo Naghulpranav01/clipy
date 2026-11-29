@@ -31,6 +31,15 @@ export interface CaptureGeometry {
   output_height?: number;
 }
 
+export type CaptureQuality = "small" | "balanced" | "high";
+
+export interface CaptureRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface CaptureOptions {
   /** A CaptureSource id; default: the main display. */
   source?: string;
@@ -42,6 +51,12 @@ export interface CaptureOptions {
   maxSeconds?: number;
   /** false (default), true (default device) or a device name. */
   microphone?: boolean | string;
+  /** Linux only: also record system audio (default sink monitor) alongside microphone. */
+  systemAudio?: boolean;
+  /** Optional screen rectangle to capture (in screen coordinates). */
+  region?: CaptureRegion;
+  /** Encoding quality preset. Default "balanced". */
+  quality?: CaptureQuality;
   /** Linux only, e.g. ":99". Default: $DISPLAY. */
   xDisplay?: string;
 }
@@ -62,6 +77,8 @@ export interface CaptureSession {
    * stop() still has to be called to collect the result.
    */
   readonly ended: Promise<void>;
+  pause(): Promise<void>;
+  resume(): Promise<void>;
   stop(): Promise<CaptureResult>;
   abort(): Promise<void>;
 }

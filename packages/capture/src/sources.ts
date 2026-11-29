@@ -12,6 +12,8 @@ import type { Rect } from "./ffmpegArgs.js";
 export interface ScreenInfo extends Rect {
   name: string;
   primary?: boolean;
+  /** Original OS enumeration index before primaryFirst reordering (#333). */
+  outputIndex?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -107,22 +109,93 @@ export async function linuxScreens(xDisplay: string, run: Runner = realRunner, e
   return size ? [{ name: `screen ${xDisplay}`, x: 0, y: 0, primary: true, ...size }] : [];
 }
 
+export function parseSwayTree(jsonText: string): CaptureSource[] {
+  try {
+    const root = JSON.parse(jsonText) as Record<string, unknown>;
+    const out: CaptureSource[] = [];
+    const walk = (node: Record<string, unknown>) => {
+      const type = node.type;
+      const visible = node.visible;
+      const rect = node.rect as { width?: number; height?: number } | undefined;
+      if ((type === "con" || type === "floating_con") && typeof node.name === "string" && node.name && node.pid && visible !== false) {
+        const w = typeof rect?.width === "number" ? rect.width : undefined;
+        const h = typeof rect?.height === "number" ? rect.height : undefined;
+        const app = typeof node.app_id === "string" ? node.app_id : "";
+        const label = app && app !== node.name ? `${app}: ${node.name}` : node.name;
+        out.push({ id: `window:wayland:${String(node.id)}`, kind: "window", name: label, ...(w && h ? { width: w, height: h } : {}) });
+      }
+      if (Array.isArray(node.nodes)) for (const child of node.nodes) if (child && typeof child === "object") walk(child as Record<string, unknown>);
+      if (Array.isArray(node.floating_nodes)) for (const child of node.floating_nodes) if (child && typeof child === "object") walk(child as Record<string, unknown>);
+    };
+    walk(root);
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function parseHyprlandClients(jsonText: string): CaptureSource[] {
+  try {
+    const list = JSON.parse(jsonText) as Array<Record<string, unknown>>;
+    if (!Array.isArray(list)) return [];
+    const out: CaptureSource[] = [];
+    for (const c of list) {
+      if (c.mapped === false || c.hidden === true) continue;
+      const title = typeof c.title === "string" ? c.title.trim() : "";
+      const cls = typeof c.class === "string" ? c.class.trim() : "";
+      if (!title && !cls) continue;
+      const size = Array.isArray(c.size) ? c.size : [];
+      const w = typeof size[0] === "number" ? size[0] : undefined;
+      const h = typeof size[1] === "number" ? size[1] : undefined;
+      const name = cls && title ? `${cls}: ${title}` : title || cls;
+      const addr = typeof c.address === "string" ? c.address : String(out.length);
+      out.push({ id: `window:wayland:${addr}`, kind: "window", name, ...(w && h ? { width: w, height: h } : {}) });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function defaultMonitorSource(run: Runner = realRunner, env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
+  const r = await run("pactl", ["get-default-sink"], env);
+  if (r.status !== 0) return null;
+  const sink = r.stdout.trim();
+  return sink ? `${sink}.monitor` : null;
+}
+
 async function linuxWindows(xDisplay: string, run: Runner, env: NodeJS.ProcessEnv): Promise<CaptureSource[]> {
   const xenv = xEnv(env, xDisplay);
   const list = await run("xprop", ["-root", "_NET_CLIENT_LIST"], xenv);
-  if (list.status !== 0) return [];
-  const out: CaptureSource[] = [];
-  for (const id of parseClientList(list.stdout)) {
-    const hex = `0x${id.toString(16)}`;
-    const info = await run("xwininfo", ["-id", hex], xenv);
-    const g = info.status === 0 ? parseWindowGeometry(info.stdout) : null;
-    if (!g || !g.viewable || g.width < 32 || g.height < 32) continue;
-    const props = parseWindowProps((await run("xprop", ["-id", hex, "_NET_WM_NAME", "WM_NAME", "WM_CLASS"], xenv)).stdout);
-    if (!props.title && !props.app) continue;
-    const name = props.app && props.title ? `${props.app}: ${props.title}` : props.title || props.app;
-    out.push({ id: `window:${hex}`, kind: "window", name, width: g.width, height: g.height });
+  if (list.status === 0) {
+    const out: CaptureSource[] = [];
+    for (const id of parseClientList(list.stdout)) {
+      const hex = `0x${id.toString(16)}`;
+      const info = await run("xwininfo", ["-id", hex], xenv);
+      const g = info.status === 0 ? parseWindowGeometry(info.stdout) : null;
+      if (!g || !g.viewable || g.width < 32 || g.height < 32) continue;
+      const props = parseWindowProps((await run("xprop", ["-id", hex, "_NET_WM_NAME", "WM_NAME", "WM_CLASS"], xenv)).stdout);
+      if (!props.title && !props.app) continue;
+      const name = props.app && props.title ? `${props.app}: ${props.title}` : props.title || props.app;
+      out.push({ id: `window:${hex}`, kind: "window", name, width: g.width, height: g.height });
+    }
+    if (out.length > 0) return out;
   }
-  return out;
+  if (env.SWAYSOCK) {
+    const sway = await run("swaymsg", ["-t", "get_tree"], env);
+    if (sway.status === 0) {
+      const parsed = parseSwayTree(sway.stdout);
+      if (parsed.length > 0) return parsed;
+    }
+  }
+  if (env.HYPRLAND_INSTANCE_SIGNATURE) {
+    const hypr = await run("hyprctl", ["clients", "-j"], env);
+    if (hypr.status === 0) {
+      const parsed = parseHyprlandClients(hypr.stdout);
+      if (parsed.length > 0) return parsed;
+    }
+  }
+  return [];
 }
 
 // ---------------------------------------------------------------------------
@@ -219,10 +292,11 @@ export async function windowsScreens(run: Runner = realRunner, env: NodeJS.Proce
   return r.status === 0 ? primaryFirst(parseScreensLine(r.stdout)) : [];
 }
 
-/** The main display first, so display:0 is always the main one. */
+/** The main display first, so display:0 is always the main one, preserving outputIndex (#333). */
 export function primaryFirst(screens: ScreenInfo[]): ScreenInfo[] {
-  const i = screens.findIndex((s) => s.primary);
-  return i > 0 ? [screens[i], ...screens.filter((_, j) => j !== i)] : screens;
+  const indexed = screens.map((s, i) => (s.outputIndex !== undefined ? s : { ...s, outputIndex: i }));
+  const i = indexed.findIndex((s) => s.primary);
+  return i > 0 ? [indexed[i], ...indexed.filter((_, j) => j !== i)] : indexed;
 }
 
 export async function listDshowAudio(run: Runner = realRunner, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {

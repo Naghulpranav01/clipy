@@ -475,10 +475,18 @@
       {
         "timestamp_ms": 6000,
         "frame_at_ms": 6000,
-        "reason": "Clicks 'Right click' 2 times (no narration at this moment)",
+        "reason": "Clicks 'Right click' (no narration at this moment)",
         "source": "click",
         "x": 0.2083,
         "y": 0.8889
+      },
+      {
+        "timestamp_ms": 6050,
+        "frame_at_ms": 6050,
+        "reason": "Clicks 'Late label' (no narration at this moment)",
+        "source": "click",
+        "x": 0.2153,
+        "y": 0.8944
       },
       {
         "timestamp_ms": 7000,

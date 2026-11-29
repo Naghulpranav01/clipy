@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { chatJSON, currentModelProvider, LLMError, MODEL_ERROR, runWithModelProvider, withModelProvider } from "../src/llm.js";
+import { chatJSON, currentModelProvider, LLMError, MODEL_ERROR, runWithModelProvider, stripCodeFence, withModelProvider } from "../src/llm.js";
 
 const servers: Server[] = [];
 afterEach(() => {
@@ -57,6 +57,66 @@ describe("llm model client", () => {
     const badJsonUrl = await fakeServer(() => ({ json: { choices: [{ message: { content: "not json" } }] } }));
     await expect(withModelProvider({ baseUrl: badJsonUrl, model: "m" }, () => chatJSON({ messages: [] }))).rejects.toMatchObject({
       message: MODEL_ERROR.unparseable,
+      transient: true,
+    });
+  });
+
+  it("strips code fences preceded by prose (#34)", () => {
+    expect(stripCodeFence('Here are the moments:\n```json\n{"moments":[]}\n```')).toBe('{"moments":[]}');
+    expect(stripCodeFence('Sure!\n```\n{"a":1}\n```\nHope this helps.')).toBe('{"a":1}');
+    expect(stripCodeFence("{}")).toBe("{}");
+  });
+
+  it("retries without response_format on HTTP 400 (#39)", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const baseUrl = await fakeServer((body) => {
+      bodies.push(body);
+      if (body.response_format) {
+        return { status: 400, json: { error: "response_format json_object is not supported" } };
+      }
+      return { json: { choices: [{ message: { content: '{"moments":[]}' } }] } };
+    });
+    const res = await withModelProvider({ baseUrl, model: "local" }, () =>
+      chatJSON({ messages: [{ role: "user", content: "hi" }], temperature: 0, maxTokens: 100 }),
+    );
+    expect(res.parsed).toEqual({ moments: [] });
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0].response_format).toEqual({ type: "json_object" });
+    expect(bodies[1].response_format).toBeUndefined();
+  });
+
+  it("retries with max_completion_tokens and without temperature on reasoning model HTTP 400 (#355)", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const baseUrl = await fakeServer((body) => {
+      bodies.push(body);
+      if ("max_tokens" in body || "temperature" in body) {
+        return { status: 400, json: { error: "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens'." } };
+      }
+      return { json: { choices: [{ message: { content: '{"moments":[]}' } }] } };
+    });
+    const res = await withModelProvider({ baseUrl, model: "gpt-5-mini" }, () =>
+      chatJSON({ messages: [{ role: "user", content: "hi" }], temperature: 0, maxTokens: 4096 }),
+    );
+    expect(res.parsed).toEqual({ moments: [] });
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0].max_tokens).toBe(4096);
+    expect(bodies[1].max_tokens).toBeUndefined();
+    expect(bodies[1].temperature).toBeUndefined();
+    expect(bodies[1].max_completion_tokens).toBe(4096);
+  });
+
+  it("classifies non-JSON 200 body as unparseable and non-string content as noCompletion (#434)", async () => {
+    const htmlUrl = await fakeServer(() => ({ raw: "<html>502 Bad Gateway</html>" }));
+    await expect(withModelProvider({ baseUrl: htmlUrl, model: "m" }, () => chatJSON({ messages: [] }))).rejects.toMatchObject({
+      message: MODEL_ERROR.unparseable,
+      transient: true,
+    });
+
+    const arrayContentUrl = await fakeServer(() => ({
+      json: { choices: [{ message: { content: [{ type: "text", text: "{}" }] } }] },
+    }));
+    await expect(withModelProvider({ baseUrl: arrayContentUrl, model: "m" }, () => chatJSON({ messages: [] }))).rejects.toMatchObject({
+      message: MODEL_ERROR.noCompletion,
       transient: true,
     });
   });

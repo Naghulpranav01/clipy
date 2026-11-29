@@ -24,6 +24,7 @@ export interface OpenAICompatibleConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
+  language?: string;
 }
 
 export async function transcribeOpenAICompatible(
@@ -41,6 +42,7 @@ export async function transcribeOpenAICompatible(
     form.append("model", config.model);
     form.append("response_format", jsonOnly ? "json" : "verbose_json");
     if (!jsonOnly) form.append("timestamp_granularities[]", "segment");
+    if (config.language) form.append("language", config.language);
     const headers: Record<string, string> = {};
     if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
     const raw = await requestJson(provider, url, { method: "POST", headers, body: form }, input.signal);

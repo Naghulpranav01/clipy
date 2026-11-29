@@ -22,6 +22,8 @@ export type {
   CaptureCheck,
   CaptureGeometry,
   CaptureOptions,
+  CaptureQuality,
+  CaptureRegion,
   CaptureResult,
   CaptureSession,
   CaptureSource,

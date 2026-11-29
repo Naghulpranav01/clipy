@@ -49,17 +49,19 @@ pub enum Preset {
     OpenAi,
     Gemini,
     Groq,
+    DeepSeek,
     Ollama,
     LmStudio,
     Custom,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 7] = [
+    pub const ALL: [Preset; 8] = [
         Preset::OpenRouter,
         Preset::OpenAi,
         Preset::Gemini,
         Preset::Groq,
+        Preset::DeepSeek,
         Preset::Ollama,
         Preset::LmStudio,
         Preset::Custom,
@@ -72,6 +74,7 @@ impl Preset {
             Preset::OpenAi => "openai",
             Preset::Gemini => "gemini",
             Preset::Groq => "groq",
+            Preset::DeepSeek => "deepseek",
             Preset::Ollama => "ollama",
             Preset::LmStudio => "lmstudio",
             Preset::Custom => "custom",
@@ -98,6 +101,7 @@ impl Preset {
             Preset::OpenAi => "OpenAI",
             Preset::Gemini => "Gemini",
             Preset::Groq => "Groq",
+            Preset::DeepSeek => "DeepSeek",
             Preset::Ollama => "Ollama",
             Preset::LmStudio => "LM Studio",
             Preset::Custom => "A custom provider",
@@ -111,6 +115,7 @@ impl Preset {
             Preset::OpenAi => Some("https://api.openai.com/v1"),
             Preset::Gemini => Some("https://generativelanguage.googleapis.com/v1beta/openai"),
             Preset::Groq => Some("https://api.groq.com/openai/v1"),
+            Preset::DeepSeek => Some("https://api.deepseek.com/v1"),
             Preset::Ollama => Some("http://127.0.0.1:11434/v1"),
             Preset::LmStudio => Some("http://127.0.0.1:1234/v1"),
             Preset::Custom => None,
@@ -124,6 +129,7 @@ impl Preset {
             Preset::OpenAi => Some("gpt-4.1-mini"),
             Preset::Gemini => Some("gemini-2.5-flash"),
             Preset::Groq => Some("llama-3.3-70b-versatile"),
+            Preset::DeepSeek => Some("deepseek-chat"),
             _ => None,
         }
     }
@@ -365,28 +371,38 @@ fn user_content(input: &Input, cursor_context: &Json) -> String {
         .to_json_string()
 }
 
-fn request_body(model: &str, content: &str) -> String {
+fn request_body(
+    model: &str,
+    content: &str,
+    use_response_format: bool,
+    use_reasoning_params: bool,
+) -> String {
     let message = |role: &str, text: &str| {
         Json::obj()
             .with("role", Json::Str(role.into()))
             .with("content", Json::Str(text.into()))
     };
-    Json::obj()
-        .with("model", Json::Str(model.into()))
-        .with(
-            "messages",
-            Json::Arr(vec![
-                message("system", SYSTEM_PROMPT),
-                message("user", content),
-            ]),
-        )
-        .with("temperature", Json::Num(0.0))
-        .with("max_tokens", Json::Num(4096.0))
-        .with(
+    let mut obj = Json::obj().with("model", Json::Str(model.into())).with(
+        "messages",
+        Json::Arr(vec![
+            message("system", SYSTEM_PROMPT),
+            message("user", content),
+        ]),
+    );
+    if use_reasoning_params {
+        obj = obj.with("max_completion_tokens", Json::Num(4096.0));
+    } else {
+        obj = obj
+            .with("temperature", Json::Num(0.0))
+            .with("max_tokens", Json::Num(4096.0));
+    }
+    if use_response_format {
+        obj = obj.with(
             "response_format",
             Json::obj().with("type", Json::Str("json_object".into())),
-        )
-        .to_json_string()
+        );
+    }
+    obj.to_json_string()
 }
 
 fn headers(config: &ProviderConfig) -> Result<HeaderMap, PlannerError> {
@@ -423,14 +439,25 @@ async fn spoken_cues(
     }
     let url = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
     let headers = headers(config)?;
-    let body = request_body(&config.model, content);
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| PlannerError::InvalidConfig("could not start an HTTP client".into()))?;
+    let mut use_response_format = true;
+    let mut use_reasoning_params = false;
     let mut attempt = 1;
     loop {
-        let result = match one_attempt(&client, &url, &headers, &body, config.attempt_timeout).await
+        let result = match one_attempt_with_fallback(
+            &client,
+            &url,
+            &headers,
+            &config.model,
+            content,
+            config.attempt_timeout,
+            &mut use_response_format,
+            &mut use_reasoning_params,
+        )
+        .await
         {
             Ok(value) => parse_spoken_cues(&value, duration_ms),
             Err(e) => Err(e),
@@ -471,75 +498,125 @@ fn network_error(e: &reqwest::Error) -> PlannerError {
     PlannerError::Network { code }
 }
 
-async fn one_attempt(
+#[allow(clippy::too_many_arguments)]
+async fn one_attempt_with_fallback(
     client: &reqwest::Client,
     url: &str,
     headers: &HeaderMap,
-    body: &str,
+    model: &str,
+    content: &str,
     timeout: Duration,
+    use_response_format: &mut bool,
+    use_reasoning_params: &mut bool,
 ) -> Result<Value, PlannerError> {
-    let mut response = client
-        .post(url)
-        .headers(headers.clone())
-        .timeout(timeout)
-        .body(body.to_string())
-        .send()
-        .await
-        .map_err(|e| network_error(&e))?;
-    let status = response.status().as_u16();
-    if (300..400).contains(&status) {
-        return Err(PlannerError::Redirect { status });
-    }
-    if !response.status().is_success() {
-        // The body can echo the transcript, so it is not read.
-        return Err(PlannerError::Http {
-            status,
-            transient: status == 408 || status == 429 || status >= 500,
-        });
-    }
-    if response
-        .content_length()
-        .is_some_and(|n| n > MAX_COMPLETION_BYTES as u64)
-    {
-        return Err(PlannerError::TooLarge { status });
-    }
-    let mut bytes: Vec<u8> = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| network_error(&e))? {
-        if bytes.len() + chunk.len() > MAX_COMPLETION_BYTES {
+    for pass in 0..3 {
+        let body = request_body(model, content, *use_response_format, *use_reasoning_params);
+        let mut response = client
+            .post(url)
+            .headers(headers.clone())
+            .timeout(timeout)
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| network_error(&e))?;
+        let status = response.status().as_u16();
+        if (300..400).contains(&status) {
+            return Err(PlannerError::Redirect { status });
+        }
+        if !response.status().is_success() {
+            if status == 400 && pass < 2 {
+                let mut err_bytes: Vec<u8> = Vec::new();
+                while let Some(chunk) = response.chunk().await.map_err(|e| network_error(&e))? {
+                    if err_bytes.len() + chunk.len() > 64 * 1024 {
+                        break;
+                    }
+                    err_bytes.extend_from_slice(&chunk);
+                }
+                let err_lower = String::from_utf8_lossy(&err_bytes).to_ascii_lowercase();
+                let wants_reasoning = !*use_reasoning_params
+                    && (err_lower.contains("max_tokens")
+                        || err_lower.contains("max_completion_tokens")
+                        || err_lower.contains("temperature"));
+                let wants_no_response_format = *use_response_format
+                    && (err_lower.contains("response_format") || err_lower.contains("json_object"));
+                if wants_reasoning || wants_no_response_format {
+                    if wants_reasoning {
+                        *use_reasoning_params = true;
+                    }
+                    if wants_no_response_format {
+                        *use_response_format = false;
+                    }
+                    continue;
+                }
+            }
+            // The body can echo the transcript, so it is not included in the error.
+            return Err(PlannerError::Http {
+                status,
+                transient: status == 408 || status == 429 || status >= 500,
+            });
+        }
+        if response
+            .content_length()
+            .is_some_and(|n| n > MAX_COMPLETION_BYTES as u64)
+        {
             return Err(PlannerError::TooLarge { status });
         }
-        bytes.extend_from_slice(&chunk);
-    }
-    let text = String::from_utf8_lossy(&bytes);
-    let completion: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-    let content = &completion["choices"][0]["message"]["content"];
-    let text = match content {
-        Value::String(s) if !s.is_empty() => s.as_str(),
-        Value::Null | Value::Bool(false) => return Err(PlannerError::EmptyCompletion { status }),
-        Value::String(_) => return Err(PlannerError::EmptyCompletion { status }),
-        Value::Number(n) if n.as_f64() == Some(0.0) => {
-            return Err(PlannerError::EmptyCompletion { status })
+        let mut bytes: Vec<u8> = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|e| network_error(&e))? {
+            if bytes.len() + chunk.len() > MAX_COMPLETION_BYTES {
+                return Err(PlannerError::TooLarge { status });
+            }
+            bytes.extend_from_slice(&chunk);
         }
-        _ => return Err(PlannerError::Unparseable { status }),
-    };
-    serde_json::from_str(strip_code_fence(text)).map_err(|_| PlannerError::Unparseable { status })
+        let text = String::from_utf8_lossy(&bytes);
+        let completion: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let content = &completion["choices"][0]["message"]["content"];
+        let text = match content {
+            Value::String(s) if !s.is_empty() => s.as_str(),
+            Value::Null | Value::Bool(false) => {
+                return Err(PlannerError::EmptyCompletion { status })
+            }
+            Value::String(_) => return Err(PlannerError::EmptyCompletion { status }),
+            Value::Number(n) if n.as_f64() == Some(0.0) => {
+                return Err(PlannerError::EmptyCompletion { status })
+            }
+            _ => return Err(PlannerError::Unparseable { status }),
+        };
+        return serde_json::from_str(strip_code_fence(text))
+            .map_err(|_| PlannerError::Unparseable { status });
+    }
+    Err(PlannerError::Http {
+        status: 400,
+        transient: false,
+    })
 }
 
-/// The JSON inside a ```json fence, or the text itself.
+/// The JSON inside a ```json fence (even with prose before/after it), or the text itself.
 fn strip_code_fence(text: &str) -> &str {
     let t = text.trim_start_matches(js::is_space);
-    let Some(rest) = t.strip_prefix("```") else {
+    if let Some(rest) = t.strip_prefix("```") {
+        let rest = match rest.get(..4) {
+            Some(tag) if tag.eq_ignore_ascii_case("json") => &rest[4..],
+            _ => rest,
+        };
+        let rest = rest.trim_start_matches(js::is_space);
+        if let Some(inner) = rest.trim_end_matches(js::is_space).strip_suffix("```") {
+            return inner.trim_end_matches(js::is_space);
+        }
         return text;
-    };
-    let rest = match rest.get(..4) {
-        Some(tag) if tag.eq_ignore_ascii_case("json") => &rest[4..],
-        _ => rest,
-    };
-    let rest = rest.trim_start_matches(js::is_space);
-    let Some(inner) = rest.trim_end_matches(js::is_space).strip_suffix("```") else {
-        return text;
-    };
-    inner.trim_end_matches(js::is_space)
+    }
+    if let Some(start) = text.find("```") {
+        let after_open = &text[start + 3..];
+        let after_tag = match after_open.get(..4) {
+            Some(tag) if tag.eq_ignore_ascii_case("json") => &after_open[4..],
+            _ => after_open,
+        };
+        let after_ws = after_tag.trim_start_matches(js::is_space);
+        if let Some(end) = after_ws.find("```") {
+            return after_ws[..end].trim_end_matches(js::is_space);
+        }
+    }
+    text
 }
 
 /// Validate the model's spoken cues (`parseLocalMoments`): an object with
@@ -626,6 +703,9 @@ fn parse_cue(item: &Value, duration: f64, i: usize, issues: &mut Vec<String>) ->
             } else if r.len() > 1000 {
                 issues.push(format!("custom@moments.{i}.reason"));
                 None
+            } else if r.eq_ignore_ascii_case("short reason grounded in the transcript") {
+                issues.push(format!("custom@moments.{i}.reason"));
+                None
             } else {
                 Some(r.to_string())
             }
@@ -707,6 +787,14 @@ mod tests {
         assert_eq!(strip_code_fence("{}"), "{}");
         assert_eq!(strip_code_fence("```{}"), "```{}");
         assert_eq!(strip_code_fence("``````"), "");
+        assert_eq!(
+            strip_code_fence("Here are the moments:\n```json\n{\"moments\":[]}\n```"),
+            "{\"moments\":[]}"
+        );
+        assert_eq!(
+            strip_code_fence("Sure!\n```\n{\"a\":1}\n```\nHope this helps."),
+            "{\"a\":1}"
+        );
     }
 
     #[test]
@@ -724,6 +812,7 @@ mod tests {
             r#"{"moments":[{"timestamp_ms":1.5,"reason":"fraction"}]}"#,
             r#"{"moments":[{"timestamp_ms":-1,"reason":"negative"}]}"#,
             r#"{"moments":[{"timestamp_ms":1,"reason":"   "}]}"#,
+            r#"{"moments":[{"timestamp_ms":1,"reason":"short reason grounded in the transcript"}]}"#,
             r#"{"moments":[{"timestamp_ms":1,"reason":"x","extra":1}]}"#,
             r#"{"moments":[],"extra":1}"#,
             r#"{"items":[]}"#,
@@ -787,6 +876,10 @@ mod tests {
             ProviderConfig::from_preset(Preset::Ollama, None, Some("llama3"), None).unwrap();
         assert_eq!(ollama.base_url, "http://127.0.0.1:11434/v1");
         assert!(ollama.api_key.is_none() && ollama.headers.is_empty());
+        let ds = ProviderConfig::from_preset(Preset::DeepSeek, Some("ds-k"), None, None).unwrap();
+        assert_eq!(ds.base_url, "https://api.deepseek.com/v1");
+        assert_eq!(ds.model, "deepseek-chat");
+        assert_eq!(ds.api_key.as_deref(), Some("ds-k"));
         assert!(
             ProviderConfig::from_preset(Preset::Custom, None, Some("m"), None)
                 .unwrap_err()
